@@ -17,12 +17,14 @@ final class BankController
     ) {
     }
 
-    public function list(?string $authorizationHeader): array
+    public function list(array $query, ?string $authorizationHeader): array
     {
         $claims = AuthMiddleware::authenticate($this->auth, $authorizationHeader);
         PermissionMiddleware::require($this->auth, $claims, 'bank.view');
 
-        return ['status' => 200, 'body' => ['accounts' => $this->banks->listAll()]];
+        $activeOnly = ($query['active_only'] ?? '') === '1' || ($query['status'] ?? '') === 'active';
+
+        return ['status' => 200, 'body' => ['accounts' => $this->banks->listAll($activeOnly)]];
     }
 
     /** @param array<string,mixed> $input */
@@ -76,7 +78,7 @@ final class BankController
     public function update(array $input, array $params, ?string $authorizationHeader): array
     {
         $claims = AuthMiddleware::authenticate($this->auth, $authorizationHeader);
-        PermissionMiddleware::require($this->auth, $claims, 'banks.manage');
+        PermissionMiddleware::require($this->auth, $claims, 'bank.manage');
 
         $account = $this->banks->update(
             $params['id'],
@@ -89,10 +91,50 @@ final class BankController
         return ['status' => 200, 'body' => ['account' => $account]];
     }
 
+    /** @param array<string,mixed> $input @param array<string,string> $params */
+    public function setStatus(array $input, array $params, ?string $authorizationHeader): array
+    {
+        $claims = AuthMiddleware::authenticate($this->auth, $authorizationHeader);
+        PermissionMiddleware::require($this->auth, $claims, 'bank.manage');
+
+        $account = $this->banks->setStatus($params['id'], (string) ($input['status'] ?? ''));
+
+        return ['status' => 200, 'body' => ['account' => $account]];
+    }
+
+    /** @param array<string,mixed> $input @param array<string,string> $params */
+    public function updateTransaction(array $input, array $params, ?string $authorizationHeader): array
+    {
+        $claims = AuthMiddleware::authenticate($this->auth, $authorizationHeader);
+        PermissionMiddleware::require($this->auth, $claims, 'bank.manage');
+
+        $result = $this->banks->updateTransaction(
+            $params['id'],
+            $params['txnId'],
+            (string) ($input['transaction_type'] ?? 'deposit'),
+            (string) ($input['amount'] ?? '0'),
+            $this->nullableString($input['narration'] ?? null),
+            (string) ($input['transaction_date'] ?? gmdate('Y-m-d')),
+        );
+
+        return ['status' => 200, 'body' => $result];
+    }
+
+    /** @param array<string,string> $params */
+    public function deleteTransaction(array $params, ?string $authorizationHeader): array
+    {
+        $claims = AuthMiddleware::authenticate($this->auth, $authorizationHeader);
+        PermissionMiddleware::require($this->auth, $claims, 'bank.manage');
+
+        $account = $this->banks->deleteTransaction($params['id'], $params['txnId']);
+
+        return ['status' => 200, 'body' => ['account' => $account, 'deleted' => true]];
+    }
+
     public function delete(array $params, ?string $authorizationHeader): array
     {
         $claims = AuthMiddleware::authenticate($this->auth, $authorizationHeader);
-        PermissionMiddleware::require($this->auth, $claims, 'banks.manage');
+        PermissionMiddleware::require($this->auth, $claims, 'bank.manage');
 
         $this->banks->delete($params['id']);
 

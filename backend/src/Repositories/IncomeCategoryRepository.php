@@ -18,7 +18,7 @@ final class IncomeCategoryRepository
 
     public function insert(array $category): void
     {
-        $this->pdo->prepare('INSERT INTO income_categories (id, name, created_at, updated_at) VALUES (:id, :name, :created_at, :updated_at)')
+        $this->pdo->prepare('INSERT INTO income_categories (id, name, status, created_at, updated_at) VALUES (:id, :name, :status, :created_at, :updated_at)')
             ->execute($category);
     }
 
@@ -33,8 +33,37 @@ final class IncomeCategoryRepository
     }
 
     /** @return list<array<string,mixed>> */
-    public function listAll(): array
+    public function listAll(bool $activeOnly = false): array
     {
-        return $this->pdo->query('SELECT * FROM income_categories ORDER BY name ASC')->fetchAll();
+        $sql = $activeOnly
+            ? "SELECT * FROM income_categories WHERE status = 'active' ORDER BY name ASC"
+            : 'SELECT * FROM income_categories ORDER BY name ASC';
+
+        return $this->pdo->query($sql)->fetchAll();
+    }
+
+    public function update(string $id, string $name, string $status, string $updatedAt): void
+    {
+        $this->pdo->prepare('UPDATE income_categories SET name = :name, status = :status, updated_at = :updated_at WHERE id = :id')
+            ->execute(['id' => $id, 'name' => $name, 'status' => $status, 'updated_at' => $updatedAt]);
+    }
+
+    public function setStatus(string $id, string $status, string $updatedAt): void
+    {
+        $this->pdo->prepare('UPDATE income_categories SET status = :status, updated_at = :updated_at WHERE id = :id')
+            ->execute(['id' => $id, 'status' => $status, 'updated_at' => $updatedAt]);
+    }
+
+    public function hasEntries(string $id): bool
+    {
+        $stmt = $this->pdo->prepare('SELECT 1 FROM income_entries WHERE category_id = :id LIMIT 1');
+        $stmt->execute(['id' => $id]);
+
+        return $stmt->fetchColumn() !== false;
+    }
+
+    public function delete(string $id): void
+    {
+        $this->pdo->prepare('DELETE FROM income_categories WHERE id = :id')->execute(['id' => $id]);
     }
 }

@@ -43,6 +43,36 @@ final class BuyerController
         return ['status' => 201, 'body' => ['buyer' => $buyer]];
     }
 
+    /** @param array<string,mixed> $input @param array<string,string> $params */
+    public function update(array $input, array $params, ?string $authorizationHeader): array
+    {
+        $claims = AuthMiddleware::authenticate($this->auth, $authorizationHeader);
+        PermissionMiddleware::require($this->auth, $claims, 'buyers_sellers.manage');
+
+        $buyer = $this->buyers->update(
+            $params['id'],
+            (string) ($input['buyer_name'] ?? ''),
+            $this->nullableString($input['contact'] ?? null),
+            $this->nullableString($input['address'] ?? null),
+            (string) ($input['desired_cent'] ?? '0'),
+            (string) ($input['desired_rate_per_cent'] ?? '0'),
+            (string) ($input['advance'] ?? '0'),
+        );
+
+        return ['status' => 200, 'body' => ['buyer' => $buyer]];
+    }
+
+    /** @param array<string,string> $params */
+    public function delete(array $params, ?string $authorizationHeader): array
+    {
+        $claims = AuthMiddleware::authenticate($this->auth, $authorizationHeader);
+        PermissionMiddleware::require($this->auth, $claims, 'buyers_sellers.manage');
+
+        $this->buyers->delete($params['id']);
+
+        return ['status' => 200, 'body' => ['deleted' => true]];
+    }
+
     public function listForLand(array $params, ?string $authorizationHeader): array
     {
         $claims = AuthMiddleware::authenticate($this->auth, $authorizationHeader);

@@ -81,6 +81,7 @@ final class FinanceService
         ?string $goldWeight = null,
         ?string $goldPurity = null,
         ?int $tenureDays = null,
+        ?string $dailyInterestAmount = null,
     ): array {
         if ($this->customers->findById($customerId) === null) {
             throw new BusinessException('Customer not found.', 404);
@@ -91,8 +92,14 @@ final class FinanceService
         if (!in_array($loanType, self::LOAN_TYPES, true)) {
             throw new BusinessException('loan_type must be one of: ' . implode(', ', self::LOAN_TYPES), 422);
         }
-        if ($bankAccountId !== null && $this->banks->findById($bankAccountId) === null) {
-            throw new BusinessException('Bank account not found.', 404);
+        if ($bankAccountId !== null) {
+            $bank = $this->banks->findById($bankAccountId);
+            if ($bank === null) {
+                throw new BusinessException('Bank account not found.', 404);
+            }
+            if (($bank['status'] ?? 'active') !== 'active') {
+                throw new BusinessException('Selected bank account is inactive.', 422);
+            }
         }
         if (trim($startDate) === '') {
             throw new BusinessException('start_date is required.', 422);
@@ -122,11 +129,17 @@ final class FinanceService
 
         $principalMinor = Money::toMinorUnits($principal);
         $profitMinor = Money::toMinorUnits($profit);
+        $dailyInterestMinor = ($dailyInterestAmount !== null && trim($dailyInterestAmount) !== '')
+            ? Money::toMinorUnits($dailyInterestAmount)
+            : null;
         if ($principalMinor <= 0) {
             throw new BusinessException('Principal amount must be greater than zero.', 422);
         }
         if ($profitMinor < 0) {
             throw new BusinessException('Profit amount cannot be negative.', 422);
+        }
+        if ($dailyInterestMinor !== null && $dailyInterestMinor < 0) {
+            throw new BusinessException('Daily interest amount cannot be negative.', 422);
         }
 
         if ($tenureDays !== null) {
@@ -147,6 +160,16 @@ final class FinanceService
             throw new BusinessException('due_date cannot be earlier than start_date.', 422);
         }
 
+        if ($profitType === 'daily' && $dailyInterestMinor !== null && $dailyInterestMinor > 0 && $profitMinor === 0) {
+            $scheduleDays = 30;
+            if ($dueDate !== null && trim($dueDate) !== '') {
+                $startDt = new \DateTimeImmutable($startDate, new \DateTimeZone('UTC'));
+                $dueDt = new \DateTimeImmutable($dueDate, new \DateTimeZone('UTC'));
+                $scheduleDays = max(1, (int) $startDt->diff($dueDt)->days);
+            }
+            $profitMinor = $dailyInterestMinor * $scheduleDays;
+        }
+
         $pdo = $this->connection->pdo();
         $pdo->beginTransaction();
 
@@ -162,6 +185,7 @@ final class FinanceService
                 'survey_number' => $loanType === 'document' ? $surveyNumber : null,
                 'principal_amount' => $principalMinor,
                 'profit_amount' => $profitMinor,
+                'daily_interest_amount' => $dailyInterestMinor,
                 'profit_type' => $profitType,
                 'start_date' => $startDate,
                 'due_date' => $dueDate,
@@ -225,6 +249,7 @@ final class FinanceService
         ?string $goldPurity,
         ?string $narration,
         ?string $remarks,
+        ?string $dailyInterestAmount = null,
     ): array {
         $document = $this->finance->findById($id);
         if ($document === null) {
@@ -261,7 +286,15 @@ final class FinanceService
             $goldPurity = null;
         }
 
+        $dailyInterestMinor = ($dailyInterestAmount !== null && trim($dailyInterestAmount) !== '')
+            ? Money::toMinorUnits($dailyInterestAmount)
+            : null;
+        if ($dailyInterestMinor !== null && $dailyInterestMinor < 0) {
+            throw new BusinessException('Daily interest amount cannot be negative.', 422);
+        }
+
         $this->finance->update($id, [
+            'daily_interest_amount' => $dailyInterestMinor,
             'due_date' => $dueDate,
             'patta_number' => $pattaNumber,
             'survey_number' => $surveyNumber,
@@ -296,6 +329,9 @@ final class FinanceService
     public function delete(string $id): void
     {
         $this->findByIdOrFail($id);
+        if ($this->finance->hasCollections($id)) {
+            throw new BusinessException('Cannot delete this loan because collection has already started or an amount has already been collected.', 422);
+        }
         $this->finance->softDelete($id, gmdate('Y-m-d\TH:i:s\Z'));
     }
 
@@ -316,6 +352,9 @@ final class FinanceService
     private function decorate(array $row): array
     {
         $row = Money::formatRow($row, self::MONEY_KEYS);
+        $row['daily_interest_amount'] = $row['daily_interest_amount'] !== null
+            ? Money::toDecimalString((int) $row['daily_interest_amount'])
+            : null;
         $row['gold_weight_grams'] = $row['gold_weight_hundredths'] !== null ? Weight::hundredthsToGramsString((int) $row['gold_weight_hundredths']) : null;
         unset($row['gold_weight_hundredths']);
 

@@ -45,6 +45,25 @@ final class LandRepository
             ->execute(['status' => $status, 'updated_at' => $updatedAt, 'id' => $id]);
     }
 
+    public function hasDependencies(string $landId): bool
+    {
+        $checks = [
+            'SELECT COUNT(*) FROM land_sales WHERE land_id = :id',
+            'SELECT COUNT(*) FROM buyers WHERE land_id = :id',
+            'SELECT COUNT(*) FROM sellers WHERE land_id = :id',
+            'SELECT COUNT(*) FROM land_rate_offers WHERE land_id = :id',
+        ];
+        foreach ($checks as $sql) {
+            $stmt = $this->pdo->prepare($sql);
+            $stmt->execute(['id' => $landId]);
+            if ((int) $stmt->fetchColumn() > 0) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     public function softDelete(string $id, string $deletedAt): void
     {
         $this->pdo->prepare('UPDATE lands SET deleted_at = :deleted_at, updated_at = :deleted_at WHERE id = :id')

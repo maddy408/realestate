@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import AppHeader from '../components/AppHeader';
 import { PrinterIcon } from '../components/Icons';
 import ReceiptModal from '../components/ReceiptModal';
 import { banksApi } from '../api/banksApi';
 import { collectionsApi, financeApi } from '../api/financeApi';
 import { apiErrorMessage } from '../api/client';
+import { useT } from '../support/i18n';
 
 function money(v) {
   return `₹${Number(v).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`;
@@ -14,6 +15,8 @@ function money(v) {
 const LOAN_TYPE_LABELS = { document: 'Document', gold: 'Gold Loan', interest: 'Interest Loan' };
 
 export default function FinanceDetailPage() {
+  const t = useT();
+  const navigate = useNavigate();
   const { id } = useParams();
   const [financeDoc, setDocument] = useState(null);
   const [collections, setCollections] = useState([]);
@@ -26,10 +29,6 @@ export default function FinanceDetailPage() {
   }));
   const [error, setError] = useState(null);
   const [submitting, setSubmitting] = useState(false);
-  const [showEditForm, setShowEditForm] = useState(false);
-  const [editForm, setEditForm] = useState(null);
-  const [editError, setEditError] = useState(null);
-  const [editSubmitting, setEditSubmitting] = useState(false);
 
   function reload() {
     financeApi.get(id).then(setDocument);
@@ -38,7 +37,7 @@ export default function FinanceDetailPage() {
 
   useEffect(() => {
     reload();
-    banksApi.list().then(setBanks).catch(() => {});
+    banksApi.listActive().then(setBanks).catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
@@ -59,137 +58,119 @@ export default function FinanceDetailPage() {
     }
   }
 
-  function openEditForm() {
-    setEditError(null);
-    setEditForm({
-      due_date_mode: financeDoc.due_date ? 'custom' : 'none',
-      due_date: financeDoc.due_date || '',
-      tenure_days: '',
-      patta_number: financeDoc.patta_number || '',
-      survey_number: financeDoc.survey_number || '',
-      gold_item_description: financeDoc.gold_item_description || '',
-      gold_weight_grams: financeDoc.gold_weight_grams || '',
-      gold_purity: financeDoc.gold_purity || '',
-      narration: financeDoc.narration || '',
-      remarks: financeDoc.remarks || '',
-    });
-    setShowEditForm(true);
-  }
-
-  async function handleUpdate(e) {
-    e.preventDefault();
-    setEditSubmitting(true);
-    setEditError(null);
-    try {
-      const payload = {
-        ...editForm,
-        due_date: editForm.due_date_mode === 'custom' ? editForm.due_date : null,
-        tenure_days: editForm.due_date_mode === 'auto' ? editForm.tenure_days : null,
-      };
-      delete payload.due_date_mode;
-      await financeApi.update(id, payload);
-      setShowEditForm(false);
-      reload();
-    } catch (err) {
-      setEditError(apiErrorMessage(err, 'Could not update the finance document.'));
-    } finally {
-      setEditSubmitting(false);
-    }
-  }
-
   if (!financeDoc) {
-    return <div className="p-8 text-slate-500">Loading…</div>;
+    return (
+      <div className="min-h-screen bg-gradient-to-br from-[#F5F3FF] via-[#F8FAFC] to-[#EEF2FF]">
+        <AppHeader />
+        <p className="p-8 text-sm text-[#64748B]">{t('loading')}</p>
+      </div>
+    );
   }
 
   const principalOutstanding = Number(financeDoc.principal_amount) - Number(financeDoc.principal_collected);
   const profitOutstanding = Number(financeDoc.profit_amount) - Number(financeDoc.profit_collected);
 
   return (
-    <div className="min-h-screen bg-[#f4f6fb]">
+    <div className="min-h-screen bg-gradient-to-br from-[#F5F3FF] via-[#F8FAFC] to-[#EEF2FF]">
       <AppHeader />
-      <main className="w-full px-4 py-6 sm:px-6">
-        <Link to="/finance" className="text-sm text-slate-500 hover:underline">← Back to finance</Link>
+      <main className="mx-auto w-full max-w-6xl space-y-4 px-4 py-6 sm:px-6">
+        {/* Top Back Bar + View-Only Loan Header */}
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#1B2A4A] bg-[#4C1D95] px-5 py-4 text-white shadow-card">
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              onClick={() => (window.history.length > 1 ? navigate(-1) : navigate('/finance'))}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-white/20 bg-[#1B2A4A] px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#243761]"
+            >
+              &larr; {t('back')}
+            </button>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="font-mono text-lg font-bold tracking-tight text-white">
+                  {financeDoc.document_number}
+                </h1>
+                <span className="text-sm font-medium text-slate-300">&middot; {financeDoc.customer_name}</span>
+              </div>
+              <p className="mt-0.5 text-xs text-slate-300">
+                {t('startDate')}: {financeDoc.start_date || '—'} &middot; {t('dueDate')}: {financeDoc.due_date || '—'}
+                {financeDoc.daily_interest_amount ? ` · Daily Interest: ${money(financeDoc.daily_interest_amount)}` : ''}
+              </p>
+            </div>
+          </div>
 
-        <div className="mt-2 flex items-center justify-between">
-          <h1 className="text-lg font-semibold text-slate-900">
-            {financeDoc.document_number} <span className="font-normal text-slate-500">· {financeDoc.customer_name}</span>
-          </h1>
-          <div className="flex items-center gap-2">
-            <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-700">{LOAN_TYPE_LABELS[financeDoc.loan_type] || financeDoc.loan_type}</span>
-            <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold capitalize text-slate-700">{financeDoc.status}</span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="rounded-md bg-[#1B2A4A] px-2.5 py-1 text-xs font-semibold text-blue-200">
+              {LOAN_TYPE_LABELS[financeDoc.loan_type] || financeDoc.loan_type}
+            </span>
+            <span className={`rounded-md px-2.5 py-1 text-xs font-semibold uppercase ${financeDoc.status === 'closed' ? 'bg-slate-600 text-white' : 'bg-[#059669] text-white'}`}>
+              {financeDoc.status}
+            </span>
+            {financeDoc.is_overdue && (
+              <span className="rounded-md bg-[#E11D48] px-2.5 py-1 text-xs font-semibold text-white">
+                Overdue {financeDoc.overdue_days}d
+              </span>
+            )}
           </div>
         </div>
 
-        <div className="mt-2 flex flex-wrap items-center gap-3 text-sm text-slate-600">
-          {financeDoc.loan_type === 'document' && (financeDoc.patta_number || financeDoc.survey_number) && (
-            <span>Patta: {financeDoc.patta_number || '—'} · Survey: {financeDoc.survey_number || '—'}</span>
-          )}
-          {financeDoc.loan_type === 'gold' && (
-            <span>{financeDoc.gold_item_description || 'Gold item'} · {financeDoc.gold_weight_grams || '—'}g · {financeDoc.gold_purity || '—'}</span>
-          )}
-          <span>Due: {financeDoc.due_date || 'Not set'}</span>
-          {financeDoc.is_overdue && <span className="rounded bg-red-100 px-2 py-0.5 text-xs font-medium text-red-700">Overdue by {financeDoc.overdue_days} day(s)</span>}
-          <button onClick={openEditForm} className="text-indigo-600 hover:text-indigo-800 hover:underline">Edit details</button>
-        </div>
-
-        <div className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-4">
-          <Stat label="Principal" value={money(financeDoc.principal_amount)} />
-          <Stat label="Principal outstanding" value={money(principalOutstanding)} />
-          <Stat label="Profit" value={money(financeDoc.profit_amount)} />
-          <Stat label="Profit outstanding" value={money(profitOutstanding)} />
-        </div>
-
-        {showEditForm && editForm && (
-          <form onSubmit={handleUpdate} className="mt-4 rounded-2xl border border-slate-200/80 bg-white p-6 shadow-card">
-            <h2 className="text-sm font-semibold text-slate-900">Edit finance document details</h2>
-            <div className="mt-4 grid gap-4 sm:grid-cols-2">
-              {financeDoc.loan_type === 'document' && (
-                <>
-                  <Field label="Patta number" value={editForm.patta_number} onChange={(v) => setEditForm((f) => ({ ...f, patta_number: v }))} />
-                  <Field label="Survey number" value={editForm.survey_number} onChange={(v) => setEditForm((f) => ({ ...f, survey_number: v }))} />
-                </>
-              )}
-              {financeDoc.loan_type === 'gold' && (
-                <>
-                  <Field label="Gold item description" value={editForm.gold_item_description} onChange={(v) => setEditForm((f) => ({ ...f, gold_item_description: v }))} required />
-                  <Field label="Gold weight (grams)" value={editForm.gold_weight_grams} onChange={(v) => setEditForm((f) => ({ ...f, gold_weight_grams: v }))} required />
-                  <Field label="Gold purity" value={editForm.gold_purity} onChange={(v) => setEditForm((f) => ({ ...f, gold_purity: v }))} />
-                </>
-              )}
-              <div>
-                <label className="block text-xs font-medium uppercase tracking-wide text-slate-400">Due date</label>
-                <select value={editForm.due_date_mode} onChange={(e) => setEditForm((f) => ({ ...f, due_date_mode: e.target.value }))} className="mt-1 w-full rounded-md border border-slate-200 px-3 py-2 text-sm rounded-lg">
-                  <option value="none">None</option>
-                  <option value="auto">Auto (tenure in days from start date)</option>
-                  <option value="custom">Custom date</option>
-                </select>
+        {/* Loan Metadata Details (View-Only) */}
+        <div className="rounded-xl border border-[#EDE9FE] bg-white p-5 shadow-card">
+          <div className="grid grid-cols-2 gap-4 text-xs sm:grid-cols-4">
+            <div>
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-[#64748B]">{t('profitType')}</p>
+              <p className="mt-1 font-semibold capitalize text-[#1E1B4B]">{financeDoc.profit_type || '—'}</p>
+            </div>
+            <div>
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-[#64748B]">{t('paymentMethod')}</p>
+              <p className="mt-1 font-semibold uppercase text-[#1E1B4B]">{financeDoc.payment_method || '—'}</p>
+            </div>
+            {financeDoc.loan_type === 'document' && (
+              <>
+                <div>
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-[#64748B]">{t('pattaNo')}</p>
+                  <p className="mt-1 font-semibold text-[#1E1B4B]">{financeDoc.patta_number || '—'}</p>
+                </div>
+                <div>
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-[#64748B]">{t('surveyNo')}</p>
+                  <p className="mt-1 font-semibold text-[#1E1B4B]">{financeDoc.survey_number || '—'}</p>
+                </div>
+              </>
+            )}
+            {financeDoc.loan_type === 'gold' && (
+              <>
+                <div>
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-[#64748B]">{t('goldItemDesc')}</p>
+                  <p className="mt-1 font-semibold text-[#1E1B4B]">{financeDoc.gold_item_description || '—'}</p>
+                </div>
+                <div>
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-[#64748B]">{t('goldWeight')} / {t('goldPurity')}</p>
+                  <p className="mt-1 font-semibold text-[#1E1B4B]">{financeDoc.gold_weight_grams || '—'}g &middot; {financeDoc.gold_purity || '—'}</p>
+                </div>
+              </>
+            )}
+            {(financeDoc.narration || financeDoc.remarks) && (
+              <div className="col-span-2 border-t border-[#EDE9FE] pt-3 sm:col-span-4">
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-[#64748B]">{t('narration')} / {t('remarks')}</p>
+                <p className="mt-1 text-[#1E1B4B]">{[financeDoc.narration, financeDoc.remarks].filter(Boolean).join(' · ')}</p>
               </div>
-              {editForm.due_date_mode === 'auto' && (
-                <Field label="Tenure (days)" value={editForm.tenure_days} onChange={(v) => setEditForm((f) => ({ ...f, tenure_days: v }))} required />
-              )}
-              {editForm.due_date_mode === 'custom' && (
-                <Field label="Due date" type="date" value={editForm.due_date} onChange={(v) => setEditForm((f) => ({ ...f, due_date: v }))} required />
-              )}
-              <Field label="Narration" value={editForm.narration} onChange={(v) => setEditForm((f) => ({ ...f, narration: v }))} />
-              <Field label="Remarks" value={editForm.remarks} onChange={(v) => setEditForm((f) => ({ ...f, remarks: v }))} />
-            </div>
-            {editError && <p className="mt-3 text-sm text-red-600">{editError}</p>}
-            <div className="mt-4 flex gap-2">
-              <button type="submit" disabled={editSubmitting} className="rounded-md bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700 transition-colors disabled:opacity-50">
-                {editSubmitting ? 'Saving…' : 'Save changes'}
-              </button>
-              <button type="button" onClick={() => setShowEditForm(false)} className="rounded-md px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100">Cancel</button>
-            </div>
-          </form>
-        )}
+            )}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+          <Stat label={t('principal')} value={money(financeDoc.principal_amount)} />
+          <Stat label={`${t('principal')} ${t('outstanding')}`} value={money(principalOutstanding)} />
+          <Stat label={t('profit')} value={money(financeDoc.profit_amount)} />
+          <Stat label={`${t('profit')} ${t('outstanding')}`} value={money(profitOutstanding)} />
+        </div>
 
         <div className="mt-6">
           <button
             onClick={() => setShowForm(true)}
             disabled={principalOutstanding <= 0 && profitOutstanding <= 0}
-            className="rounded-md bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700 transition-colors disabled:opacity-40"
+            className="rounded-lg bg-gradient-to-r from-[#6D28D9] to-[#7C3AED] px-4 py-2 text-sm font-semibold text-white shadow-sm transition-colors hover:from-[#5B21B6] hover:to-[#6D28D9] disabled:opacity-40"
           >
-            Record Collection
+            {t('recordCollection')}
           </button>
           {principalOutstanding <= 0 && profitOutstanding <= 0 && <span className="ml-3 text-sm text-green-700">Fully settled</span>}
         </div>
@@ -220,8 +201,8 @@ export default function FinanceDetailPage() {
             </div>
             {error && <p className="mt-3 text-sm text-red-600">{error}</p>}
             <div className="mt-4 flex gap-2">
-              <button type="submit" disabled={submitting} className="rounded-md bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700 transition-colors disabled:opacity-50">
-                {submitting ? 'Saving…' : 'Record'}
+              <button type="submit" disabled={submitting} className="rounded-lg bg-gradient-to-r from-[#6D28D9] to-[#7C3AED] px-4 py-2 text-sm font-semibold text-white shadow-sm transition-colors hover:from-[#5B21B6] hover:to-[#6D28D9] disabled:opacity-50">
+                {submitting ? t('saving') : t('submit')}
               </button>
               <button type="button" onClick={() => setShowForm(false)} className="rounded-md px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100">Cancel</button>
             </div>
@@ -243,7 +224,7 @@ export default function FinanceDetailPage() {
             <tbody>
               {collections.length === 0 && <tr><td colSpan={6} className="px-4 py-6 text-center text-slate-400">No collections recorded yet.</td></tr>}
               {collections.map((c) => (
-                <tr key={c.id} className="border-b border-slate-100 last:border-0 hover:bg-indigo-50/40">
+                <tr key={c.id} className="border-b border-[#EDE9FE] last:border-0 hover:bg-[#EDE9FE]/40">
                   <td className="px-4 py-2 text-slate-600">{c.collection_date}</td>
                   <td className="px-4 py-2 text-slate-900 tabular-nums">{money(c.principal_collected)}</td>
                   <td className="px-4 py-2 text-slate-900 tabular-nums">{money(c.profit_collected)}</td>
@@ -271,7 +252,7 @@ export default function FinanceDetailPage() {
                         })
                       }
                       title="Print Receipt"
-                      className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:bg-indigo-50 hover:text-indigo-700"
+                      className="rounded-lg border border-[#EDE9FE] p-1.5 text-[#64748B] hover:bg-[#EDE9FE] hover:text-[#6D28D9]"
                     >
                       <PrinterIcon className="h-3.5 w-3.5" />
                     </button>

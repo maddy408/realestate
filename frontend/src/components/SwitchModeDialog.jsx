@@ -39,7 +39,7 @@ export default function SwitchModeDialog({ currentMode, onConfirm, onCancel }) {
           <button
             type="button"
             onClick={() => { setSelectedMode('offline'); setError(null); }}
-            className={`rounded-xl border px-3 py-2.5 text-left transition-colors ${selectedMode === 'offline' ? 'border-indigo-600 bg-indigo-50 text-indigo-800' : 'border-slate-200 text-slate-600 hover:bg-slate-50'}`}
+            className={`rounded-xl border px-3 py-2.5 text-left transition-colors ${selectedMode === 'offline' ? 'border-[#7C3AED] bg-[#EDE9FE] text-[#1E1B4B]' : 'border-[#EDE9FE] text-[#64748B] hover:bg-gradient-to-br from-[#F5F3FF] via-[#F8FAFC] to-[#EEF2FF]'}`}
           >
             <div className="font-bold">Offline Mode</div>
             <div className="text-[11px] opacity-75">Local SQLite DB</div>
@@ -74,7 +74,7 @@ export default function SwitchModeDialog({ currentMode, onConfirm, onCancel }) {
           </button>
           <button
             type="submit"
-            className="rounded-lg bg-indigo-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700"
+            className="rounded-lg bg-gradient-to-r from-[#6D28D9] to-[#7C3AED] px-4 py-1.5 text-xs font-semibold text-white hover:from-[#5B21B6] hover:to-[#6D28D9]"
           >
             Apply Mode
           </button>

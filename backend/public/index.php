@@ -234,13 +234,16 @@ $router->post('/api/customers/{id}', fn (array $p) => $customerController->updat
 $router->post('/api/customers/{id}/status', fn (array $p) => $customerController->setStatus($input, $p, $authorizationHeader));
 $router->post('/api/customers/{id}/delete', fn (array $p) => $customerController->delete($p, $authorizationHeader));
 
-$router->get('/api/banks', fn () => $bankController->list($authorizationHeader));
+$router->get('/api/banks', fn () => $bankController->list($_GET, $authorizationHeader));
 $router->post('/api/banks', fn () => $bankController->create($input, $authorizationHeader));
 $router->post('/api/banks/{id}', fn (array $p) => $bankController->update($input, $p, $authorizationHeader));
+$router->post('/api/banks/{id}/status', fn (array $p) => $bankController->setStatus($input, $p, $authorizationHeader));
 $router->post('/api/banks/{id}/delete', fn (array $p) => $bankController->delete($p, $authorizationHeader));
 $router->post('/api/banks/{id}/deposit', fn (array $p) => $bankController->deposit($input, $p, $authorizationHeader));
 $router->post('/api/banks/{id}/withdraw', fn (array $p) => $bankController->withdraw($input, $p, $authorizationHeader));
 $router->get('/api/banks/{id}/transactions', fn (array $p) => $bankController->listTransactions($p, $authorizationHeader));
+$router->post('/api/banks/{id}/transactions/{txnId}', fn (array $p) => $bankController->updateTransaction($input, $p, $authorizationHeader));
+$router->post('/api/banks/{id}/transactions/{txnId}/delete', fn (array $p) => $bankController->deleteTransaction($p, $authorizationHeader));
 
 $router->get('/api/cash', fn () => $cashController->status($authorizationHeader));
 $router->post('/api/cash/receipt', fn () => $cashController->receipt($input, $authorizationHeader));
@@ -272,6 +275,8 @@ $router->post('/api/lands/{id}/sellers', fn (array $p) => $sellerController->cre
 
 $router->get('/api/buyers', fn () => $buyerController->listAll($authorizationHeader));
 $router->post('/api/buyers', fn () => $buyerController->createIndependent($input, $authorizationHeader));
+$router->post('/api/buyers/{id}', fn (array $p) => $buyerController->update($input, $p, $authorizationHeader));
+$router->post('/api/buyers/{id}/delete', fn (array $p) => $buyerController->delete($p, $authorizationHeader));
 $router->get('/api/lands/{id}/buyers', fn (array $p) => $buyerController->listForLand($p, $authorizationHeader));
 $router->post('/api/lands/{id}/buyers', fn (array $p) => $buyerController->create($input, $p, $authorizationHeader));
 
@@ -282,14 +287,20 @@ $router->get('/api/land-sales/{id}', fn (array $p) => $landSaleController->show(
 $router->post('/api/land-sales/{id}/payments', fn (array $p) => $landSaleController->recordPayment($input, $p, $authorizationHeader));
 $router->get('/api/land-sales/{id}/payments', fn (array $p) => $landSaleController->listPayments($p, $authorizationHeader));
 
-$router->get('/api/income/categories', fn () => $incomeController->listCategories($authorizationHeader));
+$router->get('/api/income/categories', fn () => $incomeController->listCategories($_GET, $authorizationHeader));
 $router->post('/api/income/categories', fn () => $incomeController->createCategory($input, $authorizationHeader));
+$router->post('/api/income/categories/{id}', fn (array $p) => $incomeController->updateCategory($input, $p, $authorizationHeader));
+$router->post('/api/income/categories/{id}/status', fn (array $p) => $incomeController->setCategoryStatus($input, $p, $authorizationHeader));
+$router->post('/api/income/categories/{id}/delete', fn (array $p) => $incomeController->deleteCategory($p, $authorizationHeader));
 $router->get('/api/income', fn () => $incomeController->search($_GET, $authorizationHeader));
 $router->post('/api/income', fn () => $incomeController->create($input, $authorizationHeader));
 $router->post('/api/income/{id}/delete', fn (array $p) => $incomeController->delete($p, $authorizationHeader));
 
-$router->get('/api/expense/categories', fn () => $expenseController->listCategories($authorizationHeader));
+$router->get('/api/expense/categories', fn () => $expenseController->listCategories($_GET, $authorizationHeader));
 $router->post('/api/expense/categories', fn () => $expenseController->createCategory($input, $authorizationHeader));
+$router->post('/api/expense/categories/{id}', fn (array $p) => $expenseController->updateCategory($input, $p, $authorizationHeader));
+$router->post('/api/expense/categories/{id}/status', fn (array $p) => $expenseController->setCategoryStatus($input, $p, $authorizationHeader));
+$router->post('/api/expense/categories/{id}/delete', fn (array $p) => $expenseController->deleteCategory($p, $authorizationHeader));
 $router->get('/api/expense', fn () => $expenseController->search($_GET, $authorizationHeader));
 $router->post('/api/expense', fn () => $expenseController->create($input, $authorizationHeader));
 $router->post('/api/expense/{id}/delete', fn (array $p) => $expenseController->delete($p, $authorizationHeader));
@@ -310,7 +321,7 @@ $router->get('/api/data-transfer/modules', fn () => $dataTransferController->mod
 $router->post('/api/data-transfer/import/{module}/validate', fn (array $p) => $dataTransferController->importValidate($p['module'], $authorizationHeader));
 $router->post('/api/data-transfer/import/{module}/confirm', fn (array $p) => $dataTransferController->importConfirm($input, $p['module'], $authorizationHeader));
 
-$router->get('/api/dashboard/summary', fn () => $dashboardController->summary($authorizationHeader));
+$router->get('/api/dashboard/summary', fn () => $dashboardController->summary($authorizationHeader, $_GET));
 
 $router->get('/api/reports/{category}/{type}', fn (array $p) => $reportController->run($p['category'], $p['type'], $_GET, $authorizationHeader));
 

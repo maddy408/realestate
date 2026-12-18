@@ -34,10 +34,56 @@ final class BuyerRepository
             ->execute(['land_id' => $landId, 'updated_at' => $updatedAt, 'id' => $id]);
     }
 
+    public function update(string $id, array $fields, string $updatedAt): void
+    {
+        $stmt = $this->pdo->prepare(
+            'UPDATE buyers SET buyer_name = :buyer_name, contact = :contact, address = :address,
+                offer_amount = :offer_amount, advance = :advance, balance = :balance,
+                desired_cent_hundredths = :desired_cent_hundredths, desired_rate_per_cent = :desired_rate_per_cent,
+                updated_at = :updated_at
+             WHERE id = :id'
+        );
+        $stmt->execute([
+            'id' => $id,
+            'buyer_name' => $fields['buyer_name'],
+            'contact' => $fields['contact'],
+            'address' => $fields['address'],
+            'offer_amount' => $fields['offer_amount'],
+            'advance' => $fields['advance'],
+            'balance' => $fields['balance'],
+            'desired_cent_hundredths' => $fields['desired_cent_hundredths'],
+            'desired_rate_per_cent' => $fields['desired_rate_per_cent'],
+            'updated_at' => $updatedAt,
+        ]);
+    }
+
+    public function hasSales(string $buyerId): bool
+    {
+        $stmt = $this->pdo->prepare('SELECT COUNT(*) FROM land_sales WHERE buyer_id = :id');
+        $stmt->execute(['id' => $buyerId]);
+
+        return (int) $stmt->fetchColumn() > 0;
+    }
+
+    public function delete(string $id): void
+    {
+        $this->pdo->prepare('DELETE FROM buyers WHERE id = :id')->execute(['id' => $id]);
+    }
+
     /** @return list<array<string,mixed>> */
     public function listAll(): array
     {
-        return $this->pdo->query('SELECT * FROM buyers ORDER BY created_at DESC')->fetchAll();
+        return $this->pdo->query(
+            "SELECT b.*,
+                    CASE WHEN EXISTS (
+                        SELECT 1 FROM land_sales ls
+                        WHERE ls.buyer_id = b.id
+                          AND (ls.status = 'completed'
+                               OR COALESCE((SELECT SUM(p.amount) FROM land_sale_payments p WHERE p.land_sale_id = ls.id), 0) >= ls.sale_amount)
+                    ) THEN 1 ELSE 0 END AS is_purchased
+             FROM buyers b
+             ORDER BY b.created_at DESC"
+        )->fetchAll();
     }
 
     /** @return array<string,mixed>|null */

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import AppHeader from '../components/AppHeader';
 import { dataTransferApi } from '../api/dataTransferApi';
 import { apiErrorMessage } from '../api/client';
+import { useT } from '../support/i18n';
 
 function triggerBrowserDownload(blob, filename) {
   const url = URL.createObjectURL(blob);
@@ -22,6 +23,7 @@ const STATUS_STYLES = {
 };
 
 export default function DataTransferPage() {
+  const t = useT();
   const [exportModules, setExportModules] = useState({});
   const [importModules, setImportModules] = useState({});
   const [error, setError] = useState(null);
@@ -129,10 +131,10 @@ export default function DataTransferPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[#f4f6fb]">
+    <div className="min-h-screen bg-gradient-to-br from-[#F5F3FF] via-[#F8FAFC] to-[#EEF2FF]">
       <AppHeader />
       <main className="w-full px-4 py-6 sm:px-6">
-        <h1 className="text-lg font-semibold text-slate-900">Data Transfer (Excel Import &amp; Export)</h1>
+        <h1 className="text-lg font-semibold text-[#1E1B4B]">{t('dataTransfer')}</h1>
         <p className="mt-1 text-sm text-slate-500">
           For a complete migration with all relationships and attachments, use a full backup (Backup &amp; Restore) rather than Excel alone.
         </p>
@@ -159,8 +161,8 @@ export default function DataTransferPage() {
               <input type="date" value={exportTo} onChange={(e) => setExportTo(e.target.value)} className="mt-1 w-full rounded-md border border-slate-300 px-2 py-2 text-sm focus:border-blue-500 focus:outline-none" />
             </div>
             <div className="flex items-end">
-              <button type="submit" disabled={exporting} className="w-full rounded-md bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700 transition-colors disabled:opacity-50">
-                {exporting ? 'Exporting…' : 'Export .xlsx'}
+              <button type="submit" disabled={exporting} className="w-full rounded-lg bg-gradient-to-r from-[#6D28D9] to-[#7C3AED] px-4 py-2 text-sm font-semibold text-white shadow-sm transition-colors hover:from-[#5B21B6] hover:to-[#6D28D9] disabled:opacity-50">
+                {exporting ? t('saving') : t('exportExcel')}
               </button>
             </div>
           </div>
@@ -179,8 +181,8 @@ export default function DataTransferPage() {
               </select>
             </div>
             <div className="flex items-end">
-              <button type="button" onClick={handleDownloadTemplate} className="w-full rounded-md bg-slate-700 px-4 py-2 text-sm font-medium text-white hover:bg-slate-600">
-                Download Template
+              <button type="button" onClick={handleDownloadTemplate} className="w-full rounded-lg bg-[#1B2A4A] px-4 py-2 text-sm font-medium text-white hover:bg-[#4C1D95]">
+                {t('downloadTemplate')}
               </button>
             </div>
             <div className="sm:col-span-2">
@@ -188,8 +190,8 @@ export default function DataTransferPage() {
               <input type="file" accept=".xlsx" onChange={(e) => { setUploadFile(e.target.files[0] || null); setValidation(null); setImportSummary(null); }} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-1.5 text-sm" />
             </div>
             <div className="sm:col-span-4">
-              <button type="submit" disabled={validating} className="rounded-md bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700 transition-colors disabled:opacity-50">
-                {validating ? 'Validating…' : 'Validate'}
+              <button type="submit" disabled={validating} className="rounded-lg bg-gradient-to-r from-[#6D28D9] to-[#7C3AED] px-4 py-2 text-sm font-semibold text-white shadow-sm transition-colors hover:from-[#5B21B6] hover:to-[#6D28D9] disabled:opacity-50">
+                {validating ? t('loading') : t('validate')}
               </button>
             </div>
           </form>

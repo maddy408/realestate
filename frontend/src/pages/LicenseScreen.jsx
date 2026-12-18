@@ -3,8 +3,10 @@ import AppHeader from '../components/AppHeader';
 import { licenseApi } from '../api/licenseApi';
 import { apiErrorMessage } from '../api/client';
 import { useAuthStore } from '../store/useAuthStore';
+import { useT } from '../support/i18n';
 
 export default function LicenseScreen() {
+  const t = useT();
   const user = useAuthStore((s) => s.user);
   const isAdmin = user?.role_name === 'admin';
 
@@ -61,21 +63,21 @@ export default function LicenseScreen() {
   }
 
   return (
-    <div className="min-h-screen bg-[#f4f6fb]">
+    <div className="min-h-screen bg-gradient-to-br from-[#F5F3FF] via-[#F8FAFC] to-[#EEF2FF]">
       <AppHeader />
       <main className="w-full px-4 py-6 sm:px-6">
-        <h1 className="text-lg font-semibold text-slate-900">License</h1>
+        <h1 className="text-lg font-semibold text-[#1E1B4B]">{t('licenseStatus')}</h1>
 
         {status?.guard && status.status !== 'not_activated' && <GuardBanner guard={status.guard} />}
 
         {status && (
           <div className="mt-4 rounded-2xl border border-slate-200/80 bg-white p-6 shadow-card">
             <div className="flex items-center justify-between">
-              <span className="text-sm font-medium text-slate-500">Status</span>
+              <span className="text-sm font-medium text-[#64748B]">{t('status')}</span>
               <StatusPill status={status.status} />
             </div>
             <dl className="mt-4 grid grid-cols-2 gap-y-2 text-sm">
-              <dt className="text-slate-400">Device ID</dt>
+              <dt className="text-[#64748B]">{t('deviceId')}</dt>
               <dd className="font-mono text-xs text-slate-700">{status.device_id}</dd>
               {status.license_key_last4 && (
                 <>
@@ -136,9 +138,9 @@ export default function LicenseScreen() {
             <button
               type="submit"
               disabled={submitting}
-              className="mt-4 rounded-md bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700 transition-colors disabled:opacity-50"
+              className="mt-4 rounded-lg bg-gradient-to-r from-[#6D28D9] to-[#7C3AED] px-4 py-2 text-sm font-semibold text-white shadow-sm transition-colors hover:from-[#5B21B6] hover:to-[#6D28D9] disabled:opacity-50"
             >
-              {submitting ? 'Activating…' : 'Activate'}
+              {submitting ? t('saving') : t('activateLicense')}
             </button>
           </form>
         ) : (
@@ -174,7 +176,7 @@ export default function LicenseScreen() {
               accept=".qlf,.json"
               disabled={importing}
               onChange={handleImportFile}
-              className="mt-1 w-full text-sm text-slate-600 file:mr-3 file:rounded-md file:border-0 file:bg-indigo-50 file:px-3 file:py-2 file:text-sm file:font-semibold file:text-indigo-700 hover:file:bg-indigo-100"
+              className="mt-1 w-full text-sm text-[#64748B] file:mr-3 file:rounded-lg file:border-0 file:bg-[#EDE9FE] file:px-3 file:py-2 file:text-sm file:font-semibold file:text-[#6D28D9] hover:file:bg-gradient-to-r from-[#6D28D9] to-[#7C3AED]/15"
             />
             {importing && <p className="mt-2 text-sm text-slate-500">Importing…</p>}
             {importError && <p className="mt-2 text-sm text-red-600">{importError}</p>}

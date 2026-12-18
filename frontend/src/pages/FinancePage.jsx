@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import AppHeader from '../components/AppHeader';
 import { EditIcon, EyeIcon, TrashIcon } from '../components/Icons';
@@ -7,13 +7,14 @@ import { customersApi } from '../api/customersApi';
 import { banksApi } from '../api/banksApi';
 import { financeApi } from '../api/financeApi';
 import { apiErrorMessage } from '../api/client';
+import { useT } from '../support/i18n';
 
 const BLANK = {
   customer_id: '', loan_type: 'document', patta_number: '', survey_number: '',
   gold_item_description: '', gold_weight_grams: '', gold_purity: '',
-  principal_amount: '', profit_amount: '0',
-  profit_type: 'manual', start_date: new Date().toISOString().slice(0, 10),
-  due_date_mode: 'none', due_date: '', tenure_days: '',
+  principal_amount: '', profit_amount: '0', daily_interest_amount: '',
+  profit_type: 'daily', start_date: new Date().toISOString().slice(0, 10),
+  due_date_mode: 'custom', due_date: '', tenure_days: '',
   payment_method: 'cash', bank_account_id: '', cheque_number: '', cheque_date: '', narration: '', remarks: '',
 };
 
@@ -33,6 +34,7 @@ function addDays(dateStr, days) {
 }
 
 export default function FinancePage() {
+  const t = useT();
   const [searchParams] = useSearchParams();
   const [documents, setDocuments] = useState([]);
   const [customers, setCustomers] = useState([]);
@@ -52,6 +54,9 @@ export default function FinancePage() {
     financeApi.search(q).then(setDocuments).catch((err) => setError(apiErrorMessage(err))).finally(() => setLoading(false));
   }
 
+  const didMountSearch = useRef(false);
+  const skipNextDebounce = useRef(false);
+
   useEffect(() => {
     const customerId = searchParams.get('customer');
     customersApi.search(undefined).then((list) => {
@@ -60,6 +65,7 @@ export default function FinancePage() {
       if (customerId) {
         const match = activeList.find((c) => c.id === customerId);
         if (match) {
+          skipNextDebounce.current = true;
           load(match.name);
           setQuery(match.name);
           setForm((f) => ({ ...f, customer_id: customerId }));
@@ -69,17 +75,27 @@ export default function FinancePage() {
       setForm((f) => ({ ...f, customer_id: f.customer_id || activeList[0]?.id || '' }));
       load(undefined);
     });
-    banksApi.list().then(setBanks).catch(() => {});
+    banksApi.listActive().then(setBanks).catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const paged = usePagination(documents, page, pageSize);
+  useEffect(() => {
+    if (!didMountSearch.current) {
+      didMountSearch.current = true;
+      return;
+    }
+    if (skipNextDebounce.current) {
+      skipNextDebounce.current = false;
+      return;
+    }
+    const timer = setTimeout(() => {
+      setPage(1);
+      load(query.trim() || undefined);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [query]);
 
-  function handleSearch(e) {
-    e.preventDefault();
-    setPage(1);
-    load(query || undefined);
-  }
+  const paged = usePagination(documents, page, pageSize);
 
   function startEdit(doc) {
     setEditingId(doc.id);
@@ -96,7 +112,8 @@ export default function FinancePage() {
       gold_purity: doc.gold_purity ?? '',
       principal_amount: doc.principal_amount ?? '',
       profit_amount: doc.profit_amount ?? '0',
-      profit_type: doc.profit_type ?? 'manual',
+      daily_interest_amount: doc.daily_interest_amount ?? '',
+      profit_type: doc.profit_type ?? 'daily',
       start_date: doc.start_date ?? new Date().toISOString().slice(0, 10),
       due_date_mode: doc.due_date ? 'custom' : 'none',
       due_date: doc.due_date ?? '',
@@ -144,7 +161,13 @@ export default function FinancePage() {
   }
 
   async function handleDelete(doc) {
+    const collected = Number(doc.principal_collected || 0) + Number(doc.profit_collected || 0);
+    if (collected > 0) {
+      setError('Cannot delete this loan because collection has already started or an amount has already been collected.');
+      return;
+    }
     if (!window.confirm(`Delete loan ${doc.document_number}?`)) return;
+    setError(null);
     try {
       await financeApi.delete(doc.id);
       load(query || undefined);
@@ -153,26 +176,51 @@ export default function FinancePage() {
     }
   }
 
+  const activeLoans = documents.filter((d) => d.status !== 'closed').length;
+  const closedLoans = documents.length - activeLoans;
+  const totalOut = documents.reduce((s, d) => s + Number(d.total_outstanding || 0), 0);
+
   return (
-    <div className="flex h-screen flex-col overflow-hidden bg-[#f4f6fb]">
+    <div className="flex min-h-screen flex-col bg-gradient-to-br from-[#F5F3FF] via-[#F8FAFC] to-[#EEF2FF] lg:h-screen lg:overflow-hidden">
       <AppHeader />
 
-      <main className="flex flex-1 gap-4 overflow-hidden p-4">
-        {/* LEFT: Compact non-scrolling Finance Form */}
-        <section className="flex w-[350px] lg:w-[380px] shrink-0 flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-4 shadow-card">
-          <div>
-            <div className="flex items-center justify-between border-b border-slate-100 pb-2">
-              <h1 className="text-sm font-bold text-slate-900">
-                {editingId ? 'Edit Finance Document' : 'New Finance Document'}
+      <div className="flex flex-1 flex-col gap-3 p-4 lg:min-h-0 lg:overflow-hidden">
+        {/* Finance Summary Strip */}
+        <div className="grid shrink-0 grid-cols-2 gap-3 lg:grid-cols-4">
+          <div className="rounded-2xl border border-[#EDE9FE] border-t-4 border-t-[#6D28D9] bg-white px-4 py-3.5 shadow-card transition-shadow hover:shadow-card-hover">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B]">{t('financeDocuments')}</p>
+            <p className="mt-1 text-xl font-bold tabular-nums text-[#4C1D95]">{documents.length}</p>
+          </div>
+          <div className="rounded-2xl border border-[#EDE9FE] border-t-4 border-t-[#7C3AED] bg-white px-4 py-3.5 shadow-card transition-shadow hover:shadow-card-hover">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B]">{t('active')}</p>
+            <p className="mt-1 text-xl font-bold tabular-nums text-[#6D28D9]">{activeLoans}</p>
+          </div>
+          <div className="rounded-2xl border border-[#EDE9FE] border-t-4 border-t-[#059669] bg-white px-4 py-3.5 shadow-card transition-shadow hover:shadow-card-hover">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B]">{t('closed')}</p>
+            <p className="mt-1 text-xl font-bold tabular-nums text-[#059669]">{closedLoans}</p>
+          </div>
+          <div className="rounded-2xl border border-[#EDE9FE] border-t-4 border-t-[#E11D48] bg-white px-4 py-3.5 shadow-card transition-shadow hover:shadow-card-hover">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B]">{t('totalOutstanding')}</p>
+            <p className="mt-1 text-xl font-bold tabular-nums text-[#E11D48]">{money(totalOut)}</p>
+          </div>
+        </div>
+
+        <main className="flex flex-1 flex-col gap-4 lg:min-h-0 lg:flex-row lg:overflow-hidden">
+          {/* LEFT: Finance Form with internal scroll + pinned Save button */}
+          <section className="flex w-full shrink-0 flex-col overflow-hidden rounded-2xl border border-[#EDE9FE] bg-white shadow-card lg:h-full lg:w-[380px]">
+            <div className="flex shrink-0 items-center justify-between border-b border-[#EDE9FE] px-4 py-3">
+              <h1 className="text-sm font-bold text-[#1E1B4B]">
+                {editingId ? t('editFinance') : t('newFinance')}
               </h1>
               {editingId && (
-                <button type="button" onClick={cancelEdit} className="text-[11px] font-semibold text-indigo-600 hover:underline">
-                  + New
+                <button type="button" onClick={cancelEdit} className="text-[11px] font-semibold text-[#6D28D9] hover:underline">
+                  + {t('newLoan')}
                 </button>
               )}
             </div>
 
-            <form id="finance-form" onSubmit={handleCreate} className="mt-2.5 space-y-2 text-xs">
+            <div className="flex-1 overflow-y-auto px-4 py-3">
+              <form id="finance-form" onSubmit={handleCreate} className="space-y-2.5 text-xs">
               <div className="grid grid-cols-2 gap-2">
                 <div>
                   <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500">Customer *</label>
@@ -218,6 +266,17 @@ export default function FinancePage() {
                 <Field label={editingLockedAmounts ? 'Profit (Locked)' : 'Profit'} type="number" step="0.01" min="0" disabled={editingLockedAmounts} value={form.profit_amount} onChange={(v) => setForm((f) => ({ ...f, profit_amount: v }))} />
               </div>
 
+              <Field
+                label="Daily Interest Amount"
+                type="number"
+                step="0.01"
+                min="0"
+                placeholder="300"
+                disabled={editingLockedAmounts}
+                value={form.daily_interest_amount}
+                onChange={(v) => setForm((f) => ({ ...f, daily_interest_amount: v }))}
+              />
+
               <div className="grid grid-cols-2 gap-2">
                 <div>
                   <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500">Profit Type</label>
@@ -249,7 +308,7 @@ export default function FinancePage() {
                   <div>
                     <Field label="Tenure Days *" value={form.tenure_days} onChange={(v) => setForm((f) => ({ ...f, tenure_days: v }))} required />
                     {addDays(form.start_date, form.tenure_days) && (
-                      <p className="mt-0.5 text-[10px] font-medium text-indigo-600">
+                      <p className="mt-0.5 text-[10px] font-medium text-[#6D28D9]">
                         Auto Due: {addDays(form.start_date, form.tenure_days)}
                       </p>
                     )}
@@ -302,99 +361,90 @@ export default function FinancePage() {
               )}
 
               <Field label="Narration" value={form.narration} onChange={(v) => setForm((f) => ({ ...f, narration: v }))} />
-            </form>
+              </form>
 
-            {error && <p className="mt-2 rounded-lg bg-rose-50 px-2.5 py-1.5 text-xs text-rose-700">{error}</p>}
-          </div>
+              {error && <p className="mt-2.5 rounded-lg border border-[#DC4545]/30 bg-[#E11D48]/10 px-2.5 py-1.5 text-xs text-[#E11D48]">{error}</p>}
+            </div>
 
-          <button
-            type="submit"
-            form="finance-form"
-            disabled={submitting}
-            className="mt-3 w-full rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-indigo-700 disabled:opacity-50 transition-colors"
-          >
-            {submitting ? 'Saving…' : editingId ? 'Update Finance Document' : 'Create Finance Document'}
-          </button>
-        </section>
-
-        {/* RIGHT: Search + Scrollable Table + Pagination */}
-        <section className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-card">
-          <div className="flex items-center justify-between gap-3 border-b border-slate-200 px-4 py-3 shrink-0">
-            <h2 className="text-sm font-bold text-slate-900">Finance Documents ({documents.length})</h2>
-            <form onSubmit={handleSearch} className="flex w-full max-w-sm gap-2">
-              <input
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search loan no, customer, mobile…"
-                className="flex-1 rounded-lg border border-slate-200 px-3 py-1.5 text-xs"
-              />
-              <button type="submit" className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700">
-                Search
+            <div className="shrink-0 border-t border-[#EDE9FE] bg-gradient-to-br from-[#F5F3FF] via-[#F8FAFC] to-[#EEF2FF] px-4 py-3">
+              <button
+                type="submit"
+                form="finance-form"
+                disabled={submitting}
+                className="w-full rounded-lg bg-gradient-to-r from-[#6D28D9] to-[#7C3AED] px-4 py-2 text-xs font-semibold text-white shadow-sm transition-colors hover:from-[#5B21B6] hover:to-[#6D28D9] disabled:opacity-50"
+              >
+                {submitting ? t('saving') : editingId ? t('updateCustomer').replace('Customer', 'Loan') : t('save')}
               </button>
-            </form>
+            </div>
+          </section>
+
+        {/* RIGHT: Scrollable Table + Pagination */}
+        <section className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border border-[#EDE9FE] bg-white shadow-card">
+          <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[#EDE9FE] px-4 py-3">
+            <h2 className="text-sm font-bold text-[#1E1B4B]">{t('financeDocuments')} ({documents.length})</h2>
           </div>
 
           <div className="flex-1 overflow-auto">
             <table className="w-full text-left text-xs">
-              <thead className="sticky top-0 z-10 border-b border-slate-200 bg-slate-50/95 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              <thead className="sticky top-0 z-10 border-b border-[#EDE9FE] bg-[#F5F3FF] text-[11px] font-bold uppercase tracking-wider text-[#1E1B4B]">
                 <tr>
-                  <th className="px-4 py-2.5">Loan No</th>
-                  <th className="px-4 py-2.5">Customer</th>
-                  <th className="px-4 py-2.5">Type</th>
-                  <th className="px-4 py-2.5 text-right">Principal</th>
-                  <th className="px-4 py-2.5 text-right">Profit</th>
-                  <th className="px-4 py-2.5 text-right">Outstanding</th>
-                  <th className="px-4 py-2.5">Due Date</th>
-                  <th className="px-4 py-2.5">Status</th>
-                  <th className="px-4 py-2.5 text-right">Actions</th>
+                  <th className="px-4 py-2.5">{t('loanNo')}</th>
+                  <th className="px-4 py-2.5">{t('customer')}</th>
+                  <th className="px-4 py-2.5">{t('loanType')}</th>
+                  <th className="px-4 py-2.5 text-right">{t('principal')}</th>
+                  <th className="px-4 py-2.5 text-right">{t('profit')}</th>
+                  <th className="px-4 py-2.5 text-right">{t('outstanding')}</th>
+                  <th className="px-4 py-2.5">{t('dueDate')}</th>
+                  <th className="px-4 py-2.5">{t('status')}</th>
+                  <th className="px-4 py-2.5 text-right">{t('actions')}</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
-                {loading && <tr><td colSpan={9} className="px-4 py-8 text-center text-slate-400">Loading…</td></tr>}
-                {!loading && paged.pageItems.length === 0 && <tr><td colSpan={9} className="px-4 py-8 text-center text-slate-400">No finance documents found.</td></tr>}
+              <tbody className="divide-y divide-[#E2E8F0]">
+                {loading && <tr><td colSpan={9} className="px-4 py-8 text-center text-[#64748B]">{t('loading')}</td></tr>}
+                {!loading && paged.pageItems.length === 0 && <tr><td colSpan={9} className="px-4 py-8 text-center text-[#64748B]">{t('noRecords')}</td></tr>}
                 {!loading && paged.pageItems.map((d) => (
-                  <tr key={d.id} className="hover:bg-indigo-50/40 transition-colors">
-                    <td className="px-4 py-2.5 font-mono font-semibold text-indigo-700">{d.document_number}</td>
-                    <td className="px-4 py-2.5 font-semibold text-slate-900">{d.customer_name}</td>
+                  <tr key={d.id} className="transition-colors hover:bg-[#EDE9FE]/50">
+                    <td className="px-4 py-2.5 font-mono font-semibold text-[#6D28D9]">{d.document_number}</td>
+                    <td className="px-4 py-2.5 font-semibold text-[#1E1B4B]">{d.customer_name}</td>
                     <td className="px-4 py-2.5">
-                      <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold capitalize text-slate-700">
+                      <span className="rounded-md bg-gradient-to-br from-[#F5F3FF] via-[#F8FAFC] to-[#EEF2FF] px-2 py-0.5 text-[10px] font-semibold capitalize text-[#1E1B4B]">
                         {LOAN_TYPE_LABELS[d.loan_type] ?? d.loan_type}
                       </span>
                     </td>
-                    <td className="px-4 py-2.5 text-right tabular-nums text-slate-800">{money(d.principal_amount)}</td>
-                    <td className="px-4 py-2.5 text-right tabular-nums text-emerald-700">{money(d.profit_amount)}</td>
-                    <td className="px-4 py-2.5 text-right font-semibold tabular-nums text-rose-600">{money(d.total_outstanding)}</td>
-                    <td className="px-4 py-2.5 text-slate-500">{d.due_date || '—'}</td>
+                    <td className="px-4 py-2.5 text-right tabular-nums text-[#1E1B4B]">{money(d.principal_amount)}</td>
+                    <td className="px-4 py-2.5 text-right tabular-nums text-[#059669]">{money(d.profit_amount)}</td>
+                    <td className="px-4 py-2.5 text-right font-semibold tabular-nums text-[#E11D48]">{money(d.total_outstanding)}</td>
+                    <td className="px-4 py-2.5 text-[#64748B]">{d.due_date || '—'}</td>
                     <td className="px-4 py-2.5">
-                      <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase ${d.status === 'closed' ? 'bg-slate-200 text-slate-700' : Number(d.total_outstanding || 0) <= 0 ? 'bg-emerald-100 text-emerald-700' : 'bg-indigo-100 text-indigo-700'}`}>
-                        {d.status === 'closed' ? 'Closed' : Number(d.total_outstanding || 0) <= 0 ? 'Settled' : 'Active'}
+                      <span className={`rounded-md px-2 py-0.5 text-[10px] font-semibold uppercase ${d.status === 'closed' ? 'bg-slate-200 text-[#1E1B4B]' : Number(d.total_outstanding || 0) <= 0 ? 'bg-[#059669]/10 text-[#059669]' : 'bg-[#EDE9FE] text-[#6D28D9]'}`}>
+                        {d.status === 'closed' ? t('closed') : Number(d.total_outstanding || 0) <= 0 ? t('closed') : t('active')}
                       </span>
                     </td>
                     <td className="px-4 py-2.5 text-right">
                       <div className="flex items-center justify-end gap-1">
                         <Link
                           to={`/finance/${d.id}`}
-                          title="View Loan"
-                          aria-label="View Loan"
-                          className="inline-flex rounded-lg border border-slate-200 p-1.5 text-indigo-600 hover:bg-indigo-50"
+                          title={t('view')}
+                          aria-label={t('view')}
+                          className="inline-flex rounded-lg border border-[#EDE9FE] p-1.5 text-[#6D28D9] hover:bg-[#EDE9FE]"
                         >
                           <EyeIcon className="h-3.5 w-3.5" />
                         </Link>
                         <button
                           type="button"
                           onClick={() => startEdit(d)}
-                          title="Edit Loan"
-                          aria-label="Edit Loan"
-                          className="inline-flex rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:bg-slate-100"
+                          title={t('edit')}
+                          aria-label={t('edit')}
+                          className="inline-flex rounded-lg border border-[#EDE9FE] p-1.5 text-[#1E1B4B] hover:bg-gradient-to-br from-[#F5F3FF] via-[#F8FAFC] to-[#EEF2FF]"
                         >
                           <EditIcon className="h-3.5 w-3.5" />
                         </button>
                         <button
                           type="button"
                           onClick={() => handleDelete(d)}
-                          title="Delete Loan"
-                          aria-label="Delete Loan"
-                          className="inline-flex rounded-lg border border-slate-200 p-1.5 text-rose-600 hover:bg-rose-50"
+                          title={t('delete')}
+                          aria-label={t('delete')}
+                          className="inline-flex rounded-lg border border-[#EDE9FE] p-1.5 text-[#E11D48] hover:bg-[#E11D48]/10"
                         >
                           <TrashIcon className="h-3.5 w-3.5" />
                         </button>
@@ -415,11 +465,12 @@ export default function FinancePage() {
           />
         </section>
       </main>
+      </div>
     </div>
   );
 }
 
-function Field({ label, value, onChange, type = 'text', required, step, min, disabled }) {
+function Field({ label, value, onChange, type = 'text', required, step, min, disabled, placeholder }) {
   return (
     <div>
       <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500">{label}</label>
@@ -428,6 +479,7 @@ function Field({ label, value, onChange, type = 'text', required, step, min, dis
         step={step}
         min={min}
         disabled={disabled}
+        placeholder={placeholder}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         required={required}

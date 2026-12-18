@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import AppHeader from '../components/AppHeader';
 import { CheckIcon, EditIcon, EyeIcon, PowerIcon, TrashIcon } from '../components/Icons';
 import Pagination, { usePagination } from '../components/Pagination';
 import { landsApi, landSalesApi } from '../api/landsApi';
 import { apiErrorMessage } from '../api/client';
+import { useT } from '../support/i18n';
 
 const BLANK_LAND = {
   land_name: '', location: '', survey_number: '', patta_number: '', owner_name: '', owner_mobile: '',
@@ -19,7 +20,7 @@ const STATUS_STYLES = {
   available: 'bg-emerald-100 text-emerald-700',
   reserved: 'bg-amber-100 text-amber-700',
   under_negotiation: 'bg-sky-100 text-sky-700',
-  sold: 'bg-indigo-100 text-indigo-700',
+  sold: 'bg-[#EDE9FE] text-[#6D28D9]',
   closed: 'bg-slate-200 text-slate-600',
 };
 
@@ -28,12 +29,15 @@ function money(v) {
 }
 
 export default function LandsPage() {
+  const t = useT();
   const [lands, setLands] = useState([]);
   const [buyers, setBuyers] = useState([]);
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState('');
   const [buyerStateFilter, setBuyerStateFilter] = useState('all'); // 'all' | 'waiting' | 'assigned'
   const [editingLandId, setEditingLandId] = useState(null);
+  const [editingBuyerId, setEditingBuyerId] = useState(null);
+  const [viewingBuyer, setViewingBuyer] = useState(null);
   const [loading, setLoading] = useState(true);
   const [leftTab, setLeftTab] = useState('land'); // 'land' | 'buyer'
   const [rightTab, setRightTab] = useState('lands'); // 'lands' | 'buyers' | 'paired'
@@ -62,6 +66,30 @@ export default function LandsPage() {
   useEffect(() => {
     loadAll(undefined, undefined);
   }, []);
+
+  const didMountSearch = useRef(false);
+  const skipNextDebounce = useRef(false);
+  const statusRef = useRef(status);
+
+  useEffect(() => {
+    statusRef.current = status;
+  }, [status]);
+
+  useEffect(() => {
+    if (!didMountSearch.current) {
+      didMountSearch.current = true;
+      return;
+    }
+    if (skipNextDebounce.current) {
+      skipNextDebounce.current = false;
+      return;
+    }
+    const timer = setTimeout(() => {
+      setPage(1);
+      loadAll(query.trim() || undefined, statusRef.current || undefined);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [query]);
 
   // Build Matrimony-style Seller (Land) <-> Buyer pairs based on Cent & Rate/Cent
   const pairedMatches = useMemo(() => {
@@ -126,7 +154,16 @@ export default function LandsPage() {
   function handleSearch(e) {
     e.preventDefault();
     setPage(1);
-    loadAll(query, status);
+    loadAll(query.trim(), status);
+  }
+
+  function handleClearFilters() {
+    if (query !== '') skipNextDebounce.current = true;
+    setQuery('');
+    setStatus('');
+    setBuyerStateFilter('all');
+    setPage(1);
+    loadAll(undefined, undefined);
   }
 
   function startEditLand(land) {
@@ -181,11 +218,53 @@ export default function LandsPage() {
     }
   }
 
+  function startEditBuyer(buyer) {
+    setLeftTab('buyer');
+    setEditingBuyerId(buyer.id);
+    setBuyerForm({
+      buyer_name: buyer.buyer_name ?? '',
+      contact: buyer.contact ?? '',
+      address: buyer.address ?? '',
+      desired_cent: buyer.desired_cent ?? '',
+      desired_rate_per_cent: buyer.desired_rate_per_cent ?? '',
+      advance: buyer.advance ?? '0',
+      land_id: buyer.land_id ?? '',
+    });
+    setError(null);
+  }
+
+  function cancelEditBuyer() {
+    setEditingBuyerId(null);
+    setBuyerForm(BLANK_BUYER);
+    setError(null);
+  }
+
+  async function handleDeleteBuyer(buyer) {
+    if (!window.confirm(`Delete buyer "${buyer.buyer_name}"?`)) return;
+    setError(null);
+    try {
+      await landsApi.deleteBuyer(buyer.id);
+      if (editingBuyerId === buyer.id) cancelEditBuyer();
+      if (viewingBuyer?.id === buyer.id) setViewingBuyer(null);
+      loadAll(query, status);
+    } catch (err) {
+      setError(apiErrorMessage(err, 'Could not delete buyer.'));
+    }
+  }
+
   async function handleCreateBuyer(e) {
     e.preventDefault();
     setSubmitting(true);
     setError(null);
     try {
+      if (editingBuyerId) {
+        await landsApi.updateBuyer(editingBuyerId, buyerForm);
+        setEditingBuyerId(null);
+        setBuyerForm(BLANK_BUYER);
+        setRightTab('buyers');
+        loadAll(query, status);
+        return;
+      }
       if (buyerForm.land_id) {
         const offerTotal = Number(buyerForm.desired_cent || 0) * Number(buyerForm.desired_rate_per_cent || 0);
         await landsApi.addBuyer(buyerForm.land_id, {
@@ -202,7 +281,7 @@ export default function LandsPage() {
       setRightTab(buyerForm.land_id ? 'paired' : 'buyers');
       loadAll(query, status);
     } catch (err) {
-      setError(apiErrorMessage(err, 'Could not create buyer requirement.'));
+      setError(apiErrorMessage(err, 'Could not save buyer requirement.'));
     } finally {
       setSubmitting(false);
     }
@@ -264,26 +343,50 @@ export default function LandsPage() {
       .slice(0, 3);
   }, [openLands, buyerForm.desired_cent, buyerForm.desired_rate_per_cent]);
 
+  const soldCount = lands.filter((l) => l.status === 'sold').length;
+  const waitingBuyersCount = buyers.filter((b) => !b.land_id).length;
+
   return (
-    <div className="flex h-screen flex-col overflow-hidden bg-[#f4f6fb]">
+    <div className="flex min-h-screen flex-col bg-gradient-to-br from-[#F5F3FF] via-[#F8FAFC] to-[#EEF2FF] lg:h-screen lg:overflow-hidden">
       <AppHeader />
 
-      <main className="flex flex-1 gap-4 overflow-hidden p-4">
-        {/* LEFT: Compact non-scrolling Land (Seller) / Buyer Form */}
-        <section className="flex w-[340px] shrink-0 flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-4 shadow-card">
-          <div>
-            <div className="flex rounded-lg bg-slate-100 p-0.5 text-xs">
-              <button
-                type="button"
-                onClick={() => { setLeftTab('land'); setError(null); }}
-                className={`flex-1 rounded-md py-1.5 font-semibold transition-colors ${leftTab === 'land' ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-600'}`}
-              >
-                + Add Land (Seller)
-              </button>
+      <div className="flex flex-1 flex-col gap-3 p-4 lg:min-h-0 lg:overflow-hidden">
+        {/* Lands Summary Strip */}
+        <div className="grid shrink-0 grid-cols-2 gap-3 lg:grid-cols-4">
+          <div className="rounded-2xl border border-[#EDE9FE] bg-white px-4 py-3.5 shadow-card transition-shadow hover:shadow-card-hover">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B]">{t('lands')}</p>
+            <p className="mt-1 text-xl font-bold tabular-nums text-[#1E1B4B]">{lands.length}</p>
+          </div>
+          <div className="rounded-2xl border border-[#EDE9FE] bg-white px-4 py-3.5 shadow-card transition-shadow hover:shadow-card-hover">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B]">{t('available')}</p>
+            <p className="mt-1 text-xl font-bold tabular-nums text-[#059669]">{openLands.length}</p>
+          </div>
+          <div className="rounded-2xl border border-[#EDE9FE] bg-white px-4 py-3.5 shadow-card transition-shadow hover:shadow-card-hover">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B]">{t('sold')}</p>
+            <p className="mt-1 text-xl font-bold tabular-nums text-[#6D28D9]">{soldCount}</p>
+          </div>
+          <div className="rounded-2xl border border-[#EDE9FE] bg-white px-4 py-3.5 shadow-card transition-shadow hover:shadow-card-hover">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B]">{t('waitingMatch')}</p>
+            <p className="mt-1 text-xl font-bold tabular-nums text-[#E9A23B]">{waitingBuyersCount}</p>
+          </div>
+        </div>
+
+        <main className="flex flex-1 flex-col gap-4 lg:min-h-0 lg:flex-row lg:overflow-hidden">
+          {/* LEFT: Land (Seller) / Buyer Form */}
+          <section className="flex w-full shrink-0 flex-col justify-between rounded-2xl border border-[#EDE9FE] bg-white p-4 shadow-card lg:w-[340px]">
+            <div>
+              <div className="flex rounded-lg bg-gradient-to-br from-[#F5F3FF] via-[#F8FAFC] to-[#EEF2FF] p-0.5 text-xs">
+                <button
+                  type="button"
+                  onClick={() => { setLeftTab('land'); setError(null); }}
+                  className={`flex-1 rounded-md py-1.5 font-semibold transition-colors ${leftTab === 'land' ? 'bg-white text-[#6D28D9] shadow-sm' : 'text-[#64748B]'}`}
+                >
+                  + {t('addLand')}
+                </button>
               <button
                 type="button"
                 onClick={() => { setLeftTab('buyer'); setError(null); }}
-                className={`flex-1 rounded-md py-1.5 font-semibold transition-colors ${leftTab === 'buyer' ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-600'}`}
+                className={`flex-1 rounded-md py-1.5 font-semibold transition-colors ${leftTab === 'buyer' ? 'bg-white text-[#6D28D9] shadow-sm' : 'text-slate-600'}`}
               >
                 + Add Buyer
               </button>
@@ -342,8 +445,8 @@ export default function LandsPage() {
                 </div>
 
                 {suggestedSellingPlaces.length > 0 && (
-                  <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 p-2.5">
-                    <p className="text-[10px] font-bold uppercase tracking-wider text-indigo-700">
+                  <div className="rounded-xl border border-[#7C3AED]/30 bg-[#EDE9FE]/70 p-2.5">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-[#6D28D9]">
                       Auto-Suggested Selling Places
                     </p>
                     <div className="mt-1.5 space-y-1">
@@ -352,7 +455,7 @@ export default function LandsPage() {
                           key={s.id}
                           type="button"
                           onClick={() => setBuyerForm((b) => ({ ...b, land_id: s.id }))}
-                          className={`flex w-full items-center justify-between rounded-lg border px-2 py-1 text-left text-[11px] transition-colors ${buyerForm.land_id === s.id ? 'border-emerald-500 bg-emerald-50 text-emerald-900' : 'border-indigo-100 bg-white hover:bg-indigo-50'}`}
+                          className={`flex w-full items-center justify-between rounded-lg border px-2 py-1 text-left text-[11px] transition-colors ${buyerForm.land_id === s.id ? 'border-emerald-500 bg-emerald-50 text-emerald-900' : 'border-[#EDE9FE] bg-white hover:bg-[#EDE9FE]'}`}
                         >
                           <span className="font-semibold truncate">{s.land_name} {s.location && `(${s.location})`}</span>
                           <span className="shrink-0 font-mono text-[10px] text-slate-600">{s.total_cent}c @ {money(s.rate_per_cent)}</span>
@@ -367,40 +470,59 @@ export default function LandsPage() {
             {error && <p className="mt-2 rounded-lg bg-rose-50 px-2.5 py-1.5 text-xs text-rose-700">{error}</p>}
           </div>
 
-          <button
-            type="submit"
-            form={leftTab === 'land' ? 'land-form' : 'buyer-form'}
-            disabled={submitting}
-            className="mt-3 w-full rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-indigo-700 disabled:opacity-50 transition-colors"
-          >
-            {submitting ? 'Saving…' : leftTab === 'land' ? 'Save Land' : 'Save Buyer Requirement'}
-          </button>
+          <div className="mt-3 flex gap-2">
+            {((leftTab === 'land' && editingLandId) || (leftTab === 'buyer' && editingBuyerId)) && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (leftTab === 'land') {
+                    setEditingLandId(null);
+                    setLandForm(BLANK_LAND);
+                    setError(null);
+                  } else {
+                    cancelEditBuyer();
+                  }
+                }}
+                className="rounded-lg border border-[#EDE9FE] bg-white px-3 py-2 text-xs font-medium text-[#64748B] hover:bg-gradient-to-br from-[#F5F3FF] via-[#F8FAFC] to-[#EEF2FF]"
+              >
+                {t('cancel')}
+              </button>
+            )}
+            <button
+              type="submit"
+              form={leftTab === 'land' ? 'land-form' : 'buyer-form'}
+              disabled={submitting}
+              className="flex-1 rounded-lg bg-gradient-to-r from-[#6D28D9] to-[#7C3AED] px-4 py-2 text-xs font-semibold text-white shadow-sm transition-colors hover:from-[#5B21B6] hover:to-[#6D28D9] disabled:opacity-50"
+            >
+              {submitting ? t('saving') : leftTab === 'land' ? t('save') : editingBuyerId ? t('save') : t('addBuyer')}
+            </button>
+          </div>
         </section>
 
         {/* RIGHT: 3 Tabs (Lands | Buyers | Paired Matches) + Table + Pagination */}
-        <section className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-card">
+        <section className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border border-[#EDE9FE] bg-white shadow-card">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-4 py-2.5 shrink-0">
             <div className="flex rounded-lg bg-slate-100 p-0.5 text-xs">
               <button
                 type="button"
                 onClick={() => { setRightTab('lands'); setPage(1); }}
-                className={`rounded-md px-3 py-1 font-semibold transition-colors ${rightTab === 'lands' ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-600'}`}
+                className={`rounded-md px-3 py-1 font-semibold transition-colors ${rightTab === 'lands' ? 'bg-white text-[#6D28D9] shadow-sm' : 'text-[#64748B]'}`}
               >
-                Lands ({lands.length})
+                {t('lands')} ({lands.length})
               </button>
               <button
                 type="button"
                 onClick={() => { setRightTab('buyers'); setPage(1); }}
-                className={`rounded-md px-3 py-1 font-semibold transition-colors ${rightTab === 'buyers' ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-600'}`}
+                className={`rounded-md px-3 py-1 font-semibold transition-colors ${rightTab === 'buyers' ? 'bg-white text-[#6D28D9] shadow-sm' : 'text-[#64748B]'}`}
               >
-                Buyers ({buyers.length})
+                {t('buyers')} ({buyers.length})
               </button>
               <button
                 type="button"
                 onClick={() => { setRightTab('paired'); setPage(1); }}
-                className={`rounded-md px-3 py-1 font-semibold transition-colors ${rightTab === 'paired' ? 'bg-emerald-600 text-white shadow-sm' : 'text-emerald-700'}`}
+                className={`rounded-md px-3 py-1 font-semibold transition-colors ${rightTab === 'paired' ? 'bg-[#059669] text-white shadow-sm' : 'text-[#059669]'}`}
               >
-                Paired Matches ({pairedMatches.length})
+                {t('pairedMatches')} ({pairedMatches.length})
               </button>
             </div>
 
@@ -417,28 +539,42 @@ export default function LandsPage() {
                   onChange={(e) => { setBuyerStateFilter(e.target.value); setPage(1); }}
                   className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs"
                 >
-                  <option value="all">All States</option>
-                  <option value="waiting">Waiting Match</option>
-                  <option value="assigned">Assigned</option>
+                  <option value="all">{t('allStates')}</option>
+                  <option value="waiting">{t('waitingMatch')}</option>
+                  <option value="assigned">{t('assigned')}</option>
                 </select>
               )}
               {rightTab === 'lands' && (
                 <select
                   value={status}
-                  onChange={(e) => setStatus(e.target.value)}
+                  onChange={(e) => {
+                    const nextStatus = e.target.value;
+                    setStatus(nextStatus);
+                    setPage(1);
+                    loadAll(query.trim(), nextStatus);
+                  }}
                   className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs"
                 >
-                  <option value="">All statuses</option>
-                  <option value="available">Available</option>
-                  <option value="reserved">Reserved</option>
-                  <option value="under_negotiation">Under negotiation</option>
-                  <option value="sold">Sold</option>
-                  <option value="closed">Closed</option>
+                  <option value="">{t('allStatuses')}</option>
+                  <option value="available">{t('available')}</option>
+                  <option value="reserved">{t('reserved')}</option>
+                  <option value="under_negotiation">{t('underNegotiation')}</option>
+                  <option value="sold">{t('sold')}</option>
+                  <option value="closed">{t('closed')}</option>
                 </select>
               )}
-              <button type="submit" className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700">
-                Search
+              <button type="submit" className="rounded-lg bg-gradient-to-r from-[#6D28D9] to-[#7C3AED] px-3 py-1.5 text-xs font-semibold text-white hover:from-[#5B21B6] hover:to-[#6D28D9]">
+                {t('search')}
               </button>
+              {(query !== '' || status !== '' || buyerStateFilter !== 'all') && (
+                <button
+                  type="button"
+                  onClick={handleClearFilters}
+                  className="rounded-lg border border-[#EDE9FE] bg-white px-2.5 py-1.5 text-xs font-medium text-[#64748B] hover:bg-gradient-to-br from-[#F5F3FF] via-[#F8FAFC] to-[#EEF2FF]"
+                >
+                  {t('clear')}
+                </button>
+              )}
             </form>
           </div>
 
@@ -447,7 +583,7 @@ export default function LandsPage() {
               <p className="p-8 text-center text-xs text-slate-400">Loading…</p>
             ) : rightTab === 'lands' ? (
               <table className="w-full text-left text-xs">
-                <thead className="sticky top-0 z-10 border-b border-slate-200 bg-slate-50/95 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                <thead className="sticky top-0 z-10 border-b border-[#EDE9FE] bg-[#F5F3FF] text-[11px] font-bold uppercase tracking-wider text-[#1E1B4B]">
                   <tr>
                     <th className="px-3 py-2.5">Land &amp; Owner</th>
                     <th className="px-3 py-2.5">Place</th>
@@ -463,7 +599,7 @@ export default function LandsPage() {
                   {paged.pageItems.map((l) => {
                     const isOpen = l.status !== 'sold' && l.status !== 'closed';
                     return (
-                      <tr key={l.id} className="hover:bg-indigo-50/40 transition-colors">
+                      <tr key={l.id} className="hover:bg-[#EDE9FE]/40 transition-colors">
                         <td className="px-3 py-2.5">
                           <div className="font-semibold text-slate-900">{l.land_name}</div>
                           <div className="text-[11px] text-slate-500">Owner: {l.seller_name || l.owner_name || '—'}</div>
@@ -505,7 +641,7 @@ export default function LandsPage() {
                               to={`/lands/${l.id}`}
                               title="View / Manage Land"
                               aria-label="View Land"
-                              className="inline-flex rounded-lg border border-slate-200 p-1.5 text-indigo-600 hover:bg-indigo-50"
+                              className="inline-flex rounded-lg border border-slate-200 p-1.5 text-[#6D28D9] hover:bg-[#EDE9FE]"
                             >
                               <EyeIcon className="h-3.5 w-3.5" />
                             </Link>
@@ -529,7 +665,7 @@ export default function LandsPage() {
               </table>
             ) : rightTab === 'buyers' ? (
               <table className="w-full text-left text-xs">
-                <thead className="sticky top-0 z-10 border-b border-slate-200 bg-slate-50/95 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                <thead className="sticky top-0 z-10 border-b border-[#EDE9FE] bg-[#F5F3FF] text-[11px] font-bold uppercase tracking-wider text-[#1E1B4B]">
                   <tr>
                     <th className="px-4 py-2.5">Buyer Name</th>
                     <th className="px-4 py-2.5">Contact</th>
@@ -538,22 +674,60 @@ export default function LandsPage() {
                     <th className="px-4 py-2.5 text-right">Rate / Cent</th>
                     <th className="px-4 py-2.5 text-right">Budget / Offer</th>
                     <th className="px-4 py-2.5">State</th>
+                    <th className="px-4 py-2.5 text-right">{t('actions')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {paged.pageItems.length === 0 && <tr><td colSpan={7} className="px-4 py-8 text-center text-slate-400">No buyers added yet.</td></tr>}
+                  {paged.pageItems.length === 0 && <tr><td colSpan={8} className="px-4 py-8 text-center text-slate-400">No buyers added yet.</td></tr>}
                   {paged.pageItems.map((b) => (
-                    <tr key={b.id} className="hover:bg-indigo-50/40 transition-colors">
-                      <td className="px-4 py-2.5 font-semibold text-slate-900">{b.buyer_name}</td>
-                      <td className="px-4 py-2.5 text-slate-600">{b.contact || '—'}</td>
-                      <td className="px-4 py-2.5 text-slate-600">{b.address || '—'}</td>
-                      <td className="px-4 py-2.5 text-right tabular-nums text-slate-700">{b.desired_cent ?? '—'}</td>
-                      <td className="px-4 py-2.5 text-right tabular-nums text-slate-700">{b.desired_rate_per_cent ? money(b.desired_rate_per_cent) : '—'}</td>
-                      <td className="px-4 py-2.5 text-right font-semibold tabular-nums text-emerald-700">{money(b.offer_amount)}</td>
+                    <tr key={b.id} className="hover:bg-[#EDE9FE]/40 transition-colors">
+                      <td className="px-4 py-2.5 font-semibold text-[#1E1B4B]">{b.buyer_name}</td>
+                      <td className="px-4 py-2.5 text-[#64748B]">{b.contact || '—'}</td>
+                      <td className="px-4 py-2.5 text-[#64748B]">{b.address || '—'}</td>
+                      <td className="px-4 py-2.5 text-right tabular-nums text-[#1E1B4B]">{b.desired_cent ?? '—'}</td>
+                      <td className="px-4 py-2.5 text-right tabular-nums text-[#1E1B4B]">{b.desired_rate_per_cent ? money(b.desired_rate_per_cent) : '—'}</td>
+                      <td className="px-4 py-2.5 text-right font-semibold tabular-nums text-[#059669]">{money(b.offer_amount)}</td>
                       <td className="px-4 py-2.5">
-                        <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${b.land_id ? 'bg-indigo-100 text-indigo-700' : 'bg-amber-100 text-amber-700'}`}>
-                          {b.land_id ? 'Assigned' : 'Waiting Match'}
+                        <span className={`rounded-md px-2 py-0.5 text-[10px] font-semibold ${
+                          b.is_purchased
+                            ? 'bg-[#D1FAE5] text-[#059669]'
+                            : b.land_id
+                              ? 'bg-[#EDE9FE] text-[#6D28D9]'
+                              : 'bg-[#E9A23B]/15 text-[#B7791F]'
+                        }`}>
+                          {b.is_purchased ? 'Purchased' : b.land_id ? t('assigned') : t('waitingMatch')}
                         </span>
+                      </td>
+                      <td className="px-4 py-2.5">
+                        <div className="flex items-center justify-end gap-1">
+                          <button
+                            type="button"
+                            onClick={() => setViewingBuyer(b)}
+                            title={t('view')}
+                            aria-label={t('view')}
+                            className="rounded-lg border border-[#EDE9FE] p-1.5 text-[#6D28D9] hover:bg-[#EDE9FE]"
+                          >
+                            <EyeIcon className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => startEditBuyer(b)}
+                            title={t('edit')}
+                            aria-label={t('edit')}
+                            className="rounded-lg border border-[#EDE9FE] p-1.5 text-[#1E1B4B] hover:bg-gradient-to-br from-[#F5F3FF] via-[#F8FAFC] to-[#EEF2FF]"
+                          >
+                            <EditIcon className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteBuyer(b)}
+                            title={t('delete')}
+                            aria-label={t('delete')}
+                            className="rounded-lg border border-[#EDE9FE] p-1.5 text-[#E11D48] hover:bg-[#E11D48]/10"
+                          >
+                            <TrashIcon className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -561,7 +735,7 @@ export default function LandsPage() {
               </table>
             ) : (
               <table className="w-full text-left text-xs">
-                <thead className="sticky top-0 z-10 border-b border-slate-200 bg-slate-50/95 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                <thead className="sticky top-0 z-10 border-b border-[#EDE9FE] bg-[#F5F3FF] text-[11px] font-bold uppercase tracking-wider text-[#1E1B4B]">
                   <tr>
                     <th className="px-3 py-2.5">Seller / Land</th>
                     <th className="px-3 py-2.5 text-right">Land Cent &amp; Rate</th>
@@ -631,13 +805,52 @@ export default function LandsPage() {
           />
         </section>
       </main>
+      </div>
+
+      {/* Read-Only Buyer Details Modal */}
+      {viewingBuyer && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#4C1D95]/50 px-4">
+          <div className="w-full max-w-md rounded-xl border border-[#EDE9FE] bg-white p-6 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-[#EDE9FE] pb-3">
+              <h2 className="text-base font-bold text-[#1E1B4B]">{viewingBuyer.buyer_name}</h2>
+              <span className={`rounded-md px-2 py-0.5 text-[10px] font-semibold ${
+                viewingBuyer.is_purchased
+                  ? 'bg-[#D1FAE5] text-[#059669]'
+                  : viewingBuyer.land_id
+                    ? 'bg-[#EDE9FE] text-[#6D28D9]'
+                    : 'bg-[#E9A23B]/15 text-[#B7791F]'
+              }`}>
+                {viewingBuyer.is_purchased ? 'Purchased' : viewingBuyer.land_id ? t('assigned') : t('waitingMatch')}
+              </span>
+            </div>
+            <dl className="mt-4 space-y-2 text-xs">
+              <div className="flex justify-between"><dt className="text-[#64748B]">{t('mobile')}</dt><dd className="font-medium text-[#1E1B4B]">{viewingBuyer.contact || '—'}</dd></div>
+              <div className="flex justify-between"><dt className="text-[#64748B]">{t('address')}</dt><dd className="font-medium text-[#1E1B4B]">{viewingBuyer.address || '—'}</dd></div>
+              <div className="flex justify-between"><dt className="text-[#64748B]">{t('cent')}</dt><dd className="font-medium tabular-nums text-[#1E1B4B]">{viewingBuyer.desired_cent ?? '—'}</dd></div>
+              <div className="flex justify-between"><dt className="text-[#64748B]">{t('ratePerCent')}</dt><dd className="font-medium tabular-nums text-[#1E1B4B]">{viewingBuyer.desired_rate_per_cent ? money(viewingBuyer.desired_rate_per_cent) : '—'}</dd></div>
+              <div className="flex justify-between"><dt className="text-[#64748B]">{t('totalValue')}</dt><dd className="font-bold tabular-nums text-[#059669]">{money(viewingBuyer.offer_amount)}</dd></div>
+              <div className="flex justify-between"><dt className="text-[#64748B]">Advance</dt><dd className="font-medium tabular-nums text-[#1E1B4B]">{money(viewingBuyer.advance)}</dd></div>
+              <div className="flex justify-between"><dt className="text-[#64748B]">Balance</dt><dd className="font-medium tabular-nums text-[#1E1B4B]">{money(viewingBuyer.balance)}</dd></div>
+            </dl>
+            <div className="mt-5 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setViewingBuyer(null)}
+                className="rounded-lg bg-gradient-to-r from-[#6D28D9] to-[#7C3AED] px-4 py-1.5 text-xs font-semibold text-white hover:from-[#5B21B6] hover:to-[#6D28D9]"
+              >
+                {t('close')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {pairTarget && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 px-4">
           <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl">
             <h2 className="text-base font-bold text-slate-900">Do you want to pair Seller &amp; Buyer?</h2>
             <p className="mt-1 text-xs text-slate-500">
-              Confirming this pair will mark <strong>{pairTarget.land.land_name}</strong> as sold to <strong>{pairTarget.buyer.buyer_name}</strong>.
+              Confirming this pair will link <strong>{pairTarget.land.land_name}</strong> with <strong>{pairTarget.buyer.buyer_name}</strong>. Open Land View to record the one-time full payment and mark the land as sold.
             </p>
             <div className="mt-4 space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs">
               <div className="flex justify-between">
@@ -654,7 +867,7 @@ export default function LandsPage() {
               </div>
               <div className="flex justify-between">
                 <span className="text-slate-500">Paired Sale Amount</span>
-                <span className="font-bold text-indigo-700 tabular-nums">{money(pairTarget.buyerOffer)}</span>
+                <span className="font-bold text-[#6D28D9] tabular-nums">{money(pairTarget.buyerOffer)}</span>
               </div>
             </div>
             <div className="mt-5 flex justify-end gap-2">

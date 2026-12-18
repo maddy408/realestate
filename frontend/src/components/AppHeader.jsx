@@ -1,16 +1,25 @@
 import { useEffect, useState } from 'react';
-import { Link, NavLink, useNavigate } from 'react-router-dom';
+import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { authApi } from '../api/authApi';
 import { useAppStore } from '../store/useAppStore';
 import { useAuthStore } from '../store/useAuthStore';
 
+const SETTINGS_PATHS = ['/settings', '/license', '/reports', '/backup', '/data-transfer', '/ledger'];
+
 export default function AppHeader() {
   const navigate = useNavigate();
+  const location = useLocation();
   const language = useAppStore((s) => s.language) || 'en';
   const setLanguage = useAppStore((s) => s.setLanguage);
   const user = useAuthStore((s) => s.user);
   const clearSession = useAuthStore((s) => s.clearSession);
   const [isOnline, setIsOnline] = useState(() => (typeof navigator !== 'undefined' ? navigator.onLine : true));
+  const isSettingsGroupActive = SETTINGS_PATHS.some((p) => location.pathname === p || location.pathname.startsWith(`${p}/`));
+  const [showSettingsSubnav, setShowSettingsSubnav] = useState(isSettingsGroupActive);
+
+  useEffect(() => {
+    setShowSettingsSubnav(isSettingsGroupActive);
+  }, [isSettingsGroupActive]);
 
   useEffect(() => {
     const onOnline = () => setIsOnline(true);
@@ -38,75 +47,136 @@ export default function AppHeader() {
   }
 
   return (
-    <header className="sticky top-0 z-40 shrink-0 border-b border-slate-800/90 bg-slate-900/95 text-slate-100 backdrop-blur-md shadow-sm print:hidden">
-      <div className="flex w-full items-center justify-between gap-2 px-3 py-1.5">
-        <div className="flex min-w-0 flex-1 items-center gap-2">
-          <Link to="/" className="flex shrink-0 items-center gap-1.5 group" title="Real Estate & Finance Management">
-            <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-gradient-to-br from-indigo-500 to-violet-600 text-[10px] font-bold tracking-tight text-white shadow-sm">
-              RF
-            </span>
-            <span className="hidden 2xl:inline text-xs font-semibold tracking-tight text-white group-hover:text-indigo-200 transition-colors">
-              Real Estate &amp; Finance
-            </span>
-          </Link>
-          <span
-            className={
-              'shrink-0 whitespace-nowrap rounded-full px-1.5 py-0.5 text-[10px] font-semibold tracking-wide border ' +
-              (isOnline
-                ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30'
-                : 'bg-amber-500/10 text-amber-300 border-amber-500/30')
-            }
+    <header className="sticky top-0 z-40 w-full shrink-0 border-b border-[#4C1D95]/60 bg-gradient-to-r from-[#2E1065] via-[#4C1D95] to-[#5B21B6] text-white shadow-md print:hidden">
+      <div className="flex h-14 w-full items-center justify-between gap-2 px-3">
+        {/* Left: Brand Only */}
+        <div className="flex shrink-0 items-center">
+          <Link
+            to="/"
+            className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-[#8B5CF6] to-[#6D28D9] text-xs font-bold tracking-tight text-white shadow-md transition-transform hover:scale-105"
+            title="Real Estate & Finance Management"
           >
-            {isOnline ? 'Online' : 'Offline'}
-          </span>
-
-          <nav className="no-scrollbar flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto pl-1">
-            <NavItem to="/">{ta ? 'முகப்பு' : 'Dashboard'}</NavItem>
-            <NavItem to="/customers">{ta ? 'வாடிக்கையாளர்கள்' : 'Customers'}</NavItem>
-            <NavItem to="/finance">{ta ? 'கடன்' : 'Finance'}</NavItem>
-            <NavItem to="/collections">{ta ? 'வசூல்' : 'Collections'}</NavItem>
-            <NavItem to="/pending-dues">{ta ? 'நிலுவை' : 'Pending'}</NavItem>
-            <NavItem to="/banks">{ta ? 'வங்கி' : 'Banks'}</NavItem>
-            <NavItem to="/cash">{ta ? 'ரொக்கம்' : 'Cash'}</NavItem>
-            <NavItem to="/lands">{ta ? 'நிலம்' : 'Lands'}</NavItem>
-            <NavItem to="/income">{ta ? 'வரவு' : 'Income'}</NavItem>
-            <NavItem to="/expense">{ta ? 'செலவு' : 'Expense'}</NavItem>
-            <NavItem to="/ledger">{ta ? 'பேரேடு' : 'Ledger'}</NavItem>
-            <NavItem to="/reports">{ta ? 'அறிக்கை' : 'Reports'}</NavItem>
-            <NavItem to="/data-transfer">{ta ? 'பரிமாற்றம்' : 'Transfer'}</NavItem>
-            {isAdmin && <NavItem to="/backup">{ta ? 'காப்பு' : 'Backup'}</NavItem>}
-            {isAdmin && <NavItem to="/settings">{ta ? 'அமைப்புகள்' : 'Settings'}</NavItem>}
-            <NavItem to="/license">{ta ? 'உரிமம்' : 'License'}</NavItem>
-          </nav>
+            RF
+          </Link>
         </div>
 
-        <div className="flex shrink-0 items-center gap-1.5 text-[11px]">
-          <select
-            value={language}
-            onChange={(e) => setLanguage(e.target.value)}
-            aria-label="Language"
-            className="rounded-md border border-slate-700 bg-slate-800 px-1.5 py-0.5 text-[11px] font-medium text-slate-200 focus:border-indigo-500 focus:outline-none"
+        {/* Center: Evenly Spaced Module Links */}
+        <nav aria-label="Primary navigation" className="no-scrollbar flex min-w-0 flex-1 items-center justify-evenly gap-1 overflow-x-auto px-1">
+          <NavItem to="/">{ta ? 'முகப்பு' : 'Dashboard'}</NavItem>
+          <NavItem to="/customers">{ta ? 'வாடிக்கையாளர்கள்' : 'Customers'}</NavItem>
+          <NavItem to="/finance">{ta ? 'கடன்' : 'Finance'}</NavItem>
+          <NavItem to="/collections">{ta ? 'வசூல்' : 'Collections'}</NavItem>
+          <NavItem to="/pending-dues">{ta ? 'நிலுவை' : 'Pending'}</NavItem>
+          <NavItem to="/banks">{ta ? 'வங்கி' : 'Banks'}</NavItem>
+          <NavItem to="/cash">{ta ? 'ரொக்கம்' : 'Cash'}</NavItem>
+          <NavItem to="/lands">{ta ? 'நிலம்' : 'Lands'}</NavItem>
+          <NavItem to="/income">{ta ? 'வரவு' : 'Income'}</NavItem>
+          <NavItem to="/expense">{ta ? 'செலவு' : 'Expense'}</NavItem>
+          <button
+            type="button"
+            onClick={() => {
+              setShowSettingsSubnav((prev) => !prev);
+              if (!isSettingsGroupActive) {
+                navigate(isAdmin ? '/settings' : '/reports');
+              }
+            }}
+            className={
+              'whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs transition-all duration-150 ' +
+              (isSettingsGroupActive || showSettingsSubnav
+                ? 'bg-gradient-to-r from-[#7C3AED] to-[#6D28D9] font-semibold text-white shadow-md'
+                : 'font-medium text-purple-100 hover:bg-white/10 hover:text-white')
+            }
           >
-            <option value="en">EN</option>
-            <option value="ta">தமிழ்</option>
-          </select>
+            {ta ? 'அமைப்புகள்' : 'Settings'}
+          </button>
+        </nav>
+
+        {/* Right: Online Status + Language Toggle + User + Logout */}
+        <div className="flex shrink-0 items-center gap-1.5">
+          <span
+            role="status"
+            className={
+              'inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-semibold ' +
+              (isOnline
+                ? 'bg-[#16A36A]/15 text-emerald-200'
+                : 'bg-[#E9A23B]/15 text-amber-200')
+            }
+          >
+            <span className={`h-2 w-2 rounded-full ${isOnline ? 'bg-[#16A36A]' : 'bg-[#E9A23B]'}`} aria-hidden="true" />
+            <span>{isOnline ? (ta ? 'இணைப்பு' : 'Online') : (ta ? 'ஆஃப்லைன்' : 'Offline')}</span>
+          </span>
+
+          <div className="inline-flex items-center rounded-full bg-white/10 p-0.5" role="group" aria-label="Language selector">
+            <button
+              type="button"
+              onClick={() => setLanguage('en')}
+              className={
+                'rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors ' +
+                (language === 'en' ? 'bg-gradient-to-r from-[#7C3AED] to-[#6D28D9] text-white shadow-sm' : 'text-purple-100 hover:text-white')
+              }
+            >
+              EN
+            </button>
+            <button
+              type="button"
+              onClick={() => setLanguage('ta')}
+              className={
+                'rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors ' +
+                (language === 'ta' ? 'bg-gradient-to-r from-[#7C3AED] to-[#6D28D9] text-white shadow-sm' : 'text-purple-100 hover:text-white')
+              }
+            >
+              தமிழ்
+            </button>
+          </div>
+
           {user && (
-            <div className="hidden lg:flex items-center gap-1 rounded-full bg-slate-800/90 border border-slate-700/70 pl-1 pr-2 py-0.5">
-              <span className="flex h-4 w-4 items-center justify-center rounded-full bg-indigo-500/20 text-[9px] font-bold text-indigo-300">
+            <div className="hidden lg:inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-white/10 px-2.5 py-1 text-purple-100">
+              <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-[#7C3AED] text-[10px] font-bold text-white">
                 {initial}
               </span>
-              <span className="max-w-[90px] truncate text-[11px] font-medium text-slate-200">{user.full_name}</span>
+              <span className="max-w-[110px] truncate text-xs font-medium">{user.full_name}</span>
             </div>
           )}
+
           <button
+            type="button"
             onClick={handleLogout}
-            className="rounded-md bg-slate-800 px-2 py-1 text-[11px] font-medium text-slate-200 hover:bg-rose-600 hover:text-white transition-colors whitespace-nowrap"
+            className="inline-flex items-center whitespace-nowrap rounded-xl bg-gradient-to-r from-[#7C3AED] to-[#6D28D9] px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition-all hover:from-[#DC2626] hover:to-[#E11D48]"
           >
             {ta ? 'வெளியேறு' : 'Logout'}
           </button>
         </div>
       </div>
+
+      {(showSettingsSubnav || isSettingsGroupActive) && (
+        <div className="border-t border-white/10 bg-[#3B0764]/95 px-3 py-1.5">
+          <nav aria-label="Settings sub-navigation" className="mx-auto flex max-w-7xl flex-wrap items-center justify-center gap-2">
+            {isAdmin && <SubNavItem to="/settings">{ta ? 'அமைப்புகள்' : 'Settings'}</SubNavItem>}
+            <SubNavItem to="/license">{ta ? 'உரிமம்' : 'License'}</SubNavItem>
+            <SubNavItem to="/reports">{ta ? 'அறிக்கை' : 'Reports'}</SubNavItem>
+            {isAdmin && <SubNavItem to="/backup">{ta ? 'காப்பு' : 'Backup'}</SubNavItem>}
+            <SubNavItem to="/data-transfer">{ta ? 'பரிமாற்றம்' : 'Transfer'}</SubNavItem>
+            <SubNavItem to="/ledger">{ta ? 'பேரேடு' : 'Ledger'}</SubNavItem>
+          </nav>
+        </div>
+      )}
     </header>
+  );
+}
+
+function SubNavItem({ to, children }) {
+  return (
+    <NavLink
+      to={to}
+      className={({ isActive }) =>
+        'whitespace-nowrap rounded-lg px-3.5 py-1.5 text-xs transition-all duration-150 ' +
+        (isActive
+          ? 'bg-gradient-to-r from-[#7C3AED] to-[#6D28D9] font-semibold text-white shadow-sm'
+          : 'bg-white/10 font-medium text-purple-100 hover:bg-white/20 hover:text-white')
+      }
+    >
+      {children}
+    </NavLink>
   );
 }
 
@@ -116,10 +186,10 @@ function NavItem({ to, children }) {
       to={to}
       end={to === '/'}
       className={({ isActive }) =>
-        'whitespace-nowrap rounded-md px-2 py-1 text-[11px] font-medium transition-all duration-150 ' +
+        'whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs transition-all duration-150 ' +
         (isActive
-          ? 'bg-indigo-600 text-white shadow-sm'
-          : 'text-slate-300 hover:bg-slate-800 hover:text-white')
+          ? 'bg-gradient-to-r from-[#7C3AED] to-[#6D28D9] font-semibold text-white shadow-md'
+          : 'font-medium text-purple-100 hover:bg-white/10 hover:text-white')
       }
     >
       {children}

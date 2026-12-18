@@ -8,6 +8,7 @@ import { landSalesApi } from '../api/landsApi';
 import { ledgerApi } from '../api/ledgerApi';
 import { apiErrorMessage } from '../api/client';
 import { DATE_RANGE_PRESETS, presetToRange } from '../support/dateRangePresets';
+import { useT } from '../support/i18n';
 
 function money(v) {
   return `₹${Number(v).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`;
@@ -33,6 +34,7 @@ const LEDGER_TYPES = [
 ];
 
 export default function LedgerPage() {
+  const t = useT();
   const [ledgerType, setLedgerType] = useState('transactions');
   const [referenceOptions, setReferenceOptions] = useState([]);
   const [referenceId, setReferenceId] = useState('');
@@ -126,13 +128,13 @@ export default function LedgerPage() {
   const paged = usePagination(report?.entries ?? [], page, pageSize);
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden bg-[#f4f6fb]">
+    <div className="flex min-h-screen flex-col bg-gradient-to-br from-[#F5F3FF] via-[#F8FAFC] to-[#EEF2FF] lg:h-screen lg:overflow-hidden">
       <AppHeader />
       <main className="flex flex-1 flex-col gap-3 overflow-hidden p-4">
         <form onSubmit={handleLoad} className="shrink-0 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-card">
           <div className="flex flex-wrap items-end gap-3">
             <div className="min-w-[160px]">
-              <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500">Ledger</label>
+              <label className="block text-[10px] font-semibold uppercase tracking-wider text-[#64748B]">{t('ledger')}</label>
               <select value={ledgerType} onChange={(e) => setLedgerType(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs">
                 {LEDGER_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
               </select>
@@ -162,15 +164,15 @@ export default function LedgerPage() {
               <input type="date" value={dateTo} onChange={(e) => { setDateTo(e.target.value); setPreset('custom'); }} className="rounded-lg border border-slate-200 px-2 py-1.5 text-xs" />
             </div>
 
-            <button type="submit" disabled={loading} className="rounded-lg bg-indigo-600 px-4 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-indigo-700 disabled:opacity-50">
-              {loading ? 'Loading…' : 'View Ledger'}
+            <button type="submit" disabled={loading} className="rounded-lg bg-gradient-to-r from-[#6D28D9] to-[#7C3AED] px-4 py-1.5 text-xs font-semibold text-white shadow-sm hover:from-[#5B21B6] hover:to-[#6D28D9] disabled:opacity-50">
+              {loading ? t('loading') : t('ledger')}
             </button>
 
             {report && ledgerType !== 'transactions' && (
               <div className="ml-auto flex items-center gap-3 text-xs">
                 <span className="rounded-lg bg-slate-100 px-2.5 py-1 font-medium text-slate-700">Debit: <strong>{money(report.total_debit)}</strong></span>
                 <span className="rounded-lg bg-emerald-50 px-2.5 py-1 font-medium text-emerald-700">Credit: <strong>{money(report.total_credit)}</strong></span>
-                <span className="rounded-lg bg-indigo-50 px-2.5 py-1 font-medium text-indigo-700">Closing: <strong>{money(report.closing_balance)}</strong></span>
+                <span className="rounded-lg bg-[#EDE9FE] px-2.5 py-1 font-medium text-[#6D28D9]">Closing: <strong>{money(report.closing_balance)}</strong></span>
               </div>
             )}
           </div>
@@ -185,7 +187,7 @@ export default function LedgerPage() {
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-card">
             <div className="flex-1 overflow-auto">
               <table className="w-full text-left text-xs">
-                <thead className="sticky top-0 z-10 border-b border-slate-200 bg-slate-50/95 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                <thead className="sticky top-0 z-10 border-b border-[#EDE9FE] bg-[#F5F3FF] text-[11px] font-bold uppercase tracking-wider text-[#1E1B4B]">
                   <tr>
                     <th className="px-4 py-2.5">Date</th>
                     <th className="px-4 py-2.5">Description</th>
@@ -201,7 +203,7 @@ export default function LedgerPage() {
                     <tr><td colSpan={7} className="px-4 py-8 text-center text-slate-400">No ledger entries for this selection.</td></tr>
                   )}
                   {paged.pageItems.map((entry) => (
-                    <tr key={entry.id} className="hover:bg-indigo-50/40 transition-colors">
+                    <tr key={entry.id} className="hover:bg-[#EDE9FE]/40 transition-colors">
                       <td className="px-4 py-2 text-slate-600">{entry.entry_date}</td>
                       <td className="px-4 py-2 font-medium text-slate-900">{entry.description || '—'}</td>
                       <td className="px-4 py-2 text-right tabular-nums text-slate-600">{Number(entry.debit_amount) > 0 ? money(entry.debit_amount) : '—'}</td>
@@ -248,7 +250,7 @@ function TransactionLedgerView({ report, paged, pageSize, setPage, setPageSize }
       </div>
 
       {customerSummary && (
-        <div className="shrink-0 rounded-2xl border border-indigo-200/70 bg-indigo-50/40 p-4 shadow-card">
+        <div className="shrink-0 rounded-2xl border border-[#7C3AED]/30 bg-[#EDE9FE]/40 p-4 shadow-card">
           <p className="text-sm font-bold text-slate-900">
             {customerSummary.customer_name} <span className="font-normal text-slate-500">· {customerSummary.customer_code}</span>
           </p>
@@ -265,7 +267,7 @@ function TransactionLedgerView({ report, paged, pageSize, setPage, setPageSize }
       <div className="flex min-h-[260px] shrink-0 flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-card">
         <div className="overflow-auto">
           <table className="w-full text-left text-xs">
-            <thead className="sticky top-0 z-10 border-b border-slate-200 bg-slate-50/95 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+            <thead className="sticky top-0 z-10 border-b border-[#EDE9FE] bg-[#F5F3FF] text-[11px] font-bold uppercase tracking-wider text-[#1E1B4B]">
               <tr>
                 <th className="px-3 py-2.5">Date</th>
                 <th className="px-3 py-2.5">Transaction ID</th>
@@ -285,12 +287,12 @@ function TransactionLedgerView({ report, paged, pageSize, setPage, setPageSize }
                 <tr><td colSpan={11} className="px-4 py-8 text-center text-slate-400">No transactions for this selection.</td></tr>
               )}
               {paged.pageItems.map((entry, i) => (
-                <tr key={i} className="hover:bg-indigo-50/40 transition-colors">
-                  <td className="px-3 py-2 text-slate-600">{entry.date}</td>
-                  <td className="px-3 py-2 font-mono text-slate-700">{entry.transaction_id}</td>
-                  <td className="px-3 py-2 font-medium text-slate-900">{entry.customer_name}</td>
-                  <td className={`px-3 py-2 font-semibold ${entry.transaction_type === 'Distribution' ? 'text-violet-700' : 'text-emerald-700'}`}>{entry.transaction_type}</td>
-                  <td className="px-3 py-2 text-right tabular-nums text-violet-700">{Number(entry.distributed_amount) > 0 ? money(entry.distributed_amount) : '—'}</td>
+                <tr key={i} className="transition-colors hover:bg-[#EDE9FE]/40">
+                  <td className="px-3 py-2 text-[#64748B]">{entry.date}</td>
+                  <td className="px-3 py-2 font-mono text-[#1E1B4B]">{entry.transaction_id}</td>
+                  <td className="px-3 py-2 font-medium text-[#1E1B4B]">{entry.customer_name}</td>
+                  <td className={`px-3 py-2 font-semibold ${entry.transaction_type === 'Distribution' ? 'text-[#6D28D9]' : 'text-[#059669]'}`}>{entry.transaction_type}</td>
+                  <td className="px-3 py-2 text-right tabular-nums text-[#6D28D9]">{Number(entry.distributed_amount) > 0 ? money(entry.distributed_amount) : '—'}</td>
                   <td className="px-3 py-2 text-right tabular-nums text-emerald-700">{Number(entry.collection_amount) > 0 ? money(entry.collection_amount) : '—'}</td>
                   <td className="px-3 py-2 text-right tabular-nums text-slate-600">{money(entry.profit_amount)}</td>
                   <td className="px-3 py-2 text-right tabular-nums text-amber-700">{money(entry.pending_amount)}</td>
@@ -323,7 +325,7 @@ function TransactionLedgerView({ report, paged, pageSize, setPage, setPageSize }
                 {dailyTotals.map((d) => (
                   <tr key={d.date}>
                     <td className="px-3 py-1.5 text-slate-600">{d.date}</td>
-                    <td className="px-3 py-1.5 text-right tabular-nums text-violet-700">{money(d.distributed)}</td>
+                    <td className="px-3 py-1.5 text-right tabular-nums text-[#6D28D9]">{money(d.distributed)}</td>
                     <td className="px-3 py-1.5 text-right tabular-nums text-emerald-700">{money(d.collection)}</td>
                     <td className="px-3 py-1.5 text-right tabular-nums text-slate-600">{money(d.profit)}</td>
                     <td className="px-3 py-1.5 text-right tabular-nums text-amber-700">{money(d.pending)}</td>
@@ -339,7 +341,7 @@ function TransactionLedgerView({ report, paged, pageSize, setPage, setPageSize }
 }
 
 function SummaryCard({ label, value, accent }) {
-  const colors = { violet: 'text-violet-700', emerald: 'text-emerald-700', amber: 'text-amber-700', rose: 'text-rose-700' };
+  const colors = { violet: 'text-[#6D28D9]', emerald: 'text-[#059669]', amber: 'text-[#B7791F]', rose: 'text-[#E11D48]' };
   return (
     <div className="rounded-2xl border border-slate-200/80 bg-white px-4 py-3 shadow-card">
       <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">{label}</p>

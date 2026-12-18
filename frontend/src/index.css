@@ -9,7 +9,7 @@
   }
 
   body {
-    @apply bg-[#f4f6fb] text-slate-800 font-sans selection:bg-indigo-100 selection:text-indigo-900;
+    @apply bg-gradient-to-br from-[#F5F3FF] via-[#F8FAFC] to-[#EEF2FF] text-[#1E1B4B] font-sans selection:bg-[#EDE9FE] selection:text-[#4C1D95];
   }
 
   input[type='text'],
@@ -20,7 +20,69 @@
   input[type='tel'],
   select,
   textarea {
-    @apply border-slate-200 bg-white text-slate-800 placeholder:text-slate-400 transition-colors duration-150 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20;
+    @apply border-[#DDD6FE]/80 bg-white text-[#1E1B4B] placeholder:text-[#64748B] transition-colors duration-150 focus:border-[#7C3AED] focus:outline-none focus:ring-2 focus:ring-[#7C3AED]/20;
+  }
+}
+
+@layer components {
+  .ui-card {
+    @apply rounded-2xl border border-[#EDE9FE] bg-white shadow-card;
+  }
+
+  .ui-panel {
+    @apply overflow-hidden rounded-2xl border border-[#EDE9FE] bg-white shadow-card;
+  }
+
+  .ui-panel-header {
+    @apply flex flex-wrap items-center justify-between gap-2 bg-gradient-to-r from-[#5B21B6] via-[#6D28D9] to-[#7C3AED] px-5 py-3 text-white;
+  }
+
+  .ui-kpi-card {
+    @apply rounded-2xl border border-[#EDE9FE] bg-white px-4 py-3.5 shadow-card transition-all duration-150 hover:-translate-y-0.5 hover:shadow-card-hover;
+  }
+
+  .ui-card-header {
+    @apply flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[#EDE9FE] bg-gradient-to-r from-[#5B21B6] to-[#7C3AED] px-4 py-3 text-white;
+  }
+
+  .ui-btn-primary {
+    @apply inline-flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#6D28D9] to-[#7C3AED] px-4 py-2 text-xs font-semibold text-white shadow-sm transition-all hover:from-[#5B21B6] hover:to-[#6D28D9] focus:outline-none focus:ring-2 focus:ring-[#7C3AED]/30 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .ui-btn-secondary {
+    @apply inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#DDD6FE] bg-white px-3.5 py-2 text-xs font-semibold text-[#4C1D95] transition-colors hover:bg-[#F5F3FF] focus:outline-none focus:ring-2 focus:ring-[#7C3AED]/20 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .ui-btn-danger {
+    @apply inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#E11D48] px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-[#BE123C] focus:outline-none focus:ring-2 focus:ring-[#E11D48]/30 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .ui-input {
+    @apply w-full rounded-xl border border-[#DDD6FE] bg-white px-3 py-2 text-xs text-[#1E1B4B] placeholder:text-[#64748B];
+  }
+
+  .ui-label {
+    @apply mb-1 block text-[11px] font-semibold uppercase tracking-wide text-[#5B21B6];
+  }
+
+  .ui-table-th {
+    @apply border-b border-[#EDE9FE] bg-[#F5F3FF] px-3 py-2.5 text-left text-[11px] font-bold uppercase tracking-wider text-[#4C1D95];
+  }
+
+  .ui-badge-success {
+    @apply inline-flex items-center rounded-md bg-[#16A36A]/10 px-2 py-0.5 text-[11px] font-semibold text-[#16A36A];
+  }
+
+  .ui-badge-warning {
+    @apply inline-flex items-center rounded-md bg-[#E9A23B]/15 px-2 py-0.5 text-[11px] font-semibold text-[#B7791F];
+  }
+
+  .ui-badge-danger {
+    @apply inline-flex items-center rounded-md bg-[#DC4545]/10 px-2 py-0.5 text-[11px] font-semibold text-[#DC4545];
+  }
+
+  .ui-badge-info {
+    @apply inline-flex items-center rounded-md bg-[#EDE9FE] px-2 py-0.5 text-[11px] font-semibold text-[#6D28D9];
   }
 }
 

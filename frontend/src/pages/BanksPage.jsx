@@ -1,16 +1,18 @@
 import { useEffect, useState } from 'react';
 import AppHeader from '../components/AppHeader';
-import { ArrowDownIcon, ArrowUpIcon, EditIcon, PrinterIcon, TrashIcon } from '../components/Icons';
+import { ArrowDownIcon, ArrowUpIcon, EditIcon, EyeIcon, PowerIcon, PrinterIcon, TrashIcon } from '../components/Icons';
 import Pagination, { usePagination } from '../components/Pagination';
 import ReceiptModal from '../components/ReceiptModal';
 import { banksApi } from '../api/banksApi';
 import { apiErrorMessage } from '../api/client';
+import { useT } from '../support/i18n';
 
 function money(v) {
   return `₹${Number(v || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`;
 }
 
 export default function BanksPage() {
+  const t = useT();
   const [accounts, setAccounts] = useState([]);
   const [selectedAccountId, setSelectedAccountId] = useState(null);
   const [transactions, setTransactions] = useState([]);
@@ -24,6 +26,8 @@ export default function BanksPage() {
   const [error, setError] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const [receipt, setReceipt] = useState(null);
+  const [editingTxn, setEditingTxn] = useState(null);
+  const [txnEditForm, setTxnEditForm] = useState({ transaction_type: 'deposit', amount: '', narration: '', transaction_date: '' });
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
 
@@ -94,6 +98,60 @@ export default function BanksPage() {
     setError(null);
   }
 
+  async function handleToggleBankStatus(account) {
+    const nextStatus = account.status === 'active' ? 'inactive' : 'active';
+    setError(null);
+    try {
+      await banksApi.setStatus(account.id, nextStatus);
+      loadAccounts();
+    } catch (err) {
+      setError(apiErrorMessage(err, 'Could not update bank status.'));
+    }
+  }
+
+  function startEditTxn(txn) {
+    setEditingTxn(txn);
+    setTxnEditForm({
+      transaction_type: txn.transaction_type || 'deposit',
+      amount: String(txn.amount ?? ''),
+      narration: txn.narration ?? '',
+      transaction_date: txn.transaction_date ?? new Date().toISOString().slice(0, 10),
+    });
+    setError(null);
+  }
+
+  async function handleSaveTxnEdit(e) {
+    e.preventDefault();
+    if (!editingTxn || !selectedAccountId) return;
+    setSubmitting(true);
+    setError(null);
+    try {
+      await banksApi.updateTransaction(selectedAccountId, editingTxn.id, txnEditForm);
+      setEditingTxn(null);
+      loadAccounts();
+      const txns = await banksApi.listTransactions(selectedAccountId);
+      setTransactions(txns);
+    } catch (err) {
+      setError(apiErrorMessage(err, 'Could not update transaction.'));
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleDeleteTxn(txn) {
+    if (!selectedAccountId) return;
+    if (!window.confirm(`Delete this ${txn.transaction_type} transaction of ${money(txn.amount)}?`)) return;
+    setError(null);
+    try {
+      await banksApi.deleteTransaction(selectedAccountId, txn.id);
+      loadAccounts();
+      const txns = await banksApi.listTransactions(selectedAccountId);
+      setTransactions(txns);
+    } catch (err) {
+      setError(apiErrorMessage(err, 'Could not delete transaction.'));
+    }
+  }
+
   async function handleDeleteBank(account) {
     if (!window.confirm(`Delete bank account "${account.account_name}"?`)) return;
     try {
@@ -156,28 +214,49 @@ export default function BanksPage() {
     });
   }
 
+  const activeAccounts = accounts.filter((a) => a.status === 'active');
+  const totalBankBal = activeAccounts.reduce((s, a) => s + Number(a.current_balance || 0), 0);
+  const selectedIsInactive = selectedAccount && selectedAccount.status !== 'active';
+
   return (
-    <div className="flex h-screen flex-col overflow-hidden bg-[#f4f6fb]">
+    <div className="flex min-h-screen flex-col bg-gradient-to-br from-[#F5F3FF] via-[#F8FAFC] to-[#EEF2FF] lg:h-screen lg:overflow-hidden">
       <AppHeader />
 
-      <main className="flex flex-1 gap-4 overflow-hidden p-4">
-        {/* LEFT: Compact non-scrolling Bank Form */}
-        <section className="flex w-[340px] shrink-0 flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-4 shadow-card">
+      <div className="flex flex-1 flex-col gap-3 p-4 lg:min-h-0 lg:overflow-hidden">
+        {/* Bank Summary Strip */}
+        <div className="grid shrink-0 grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className="rounded-2xl border border-[#EDE9FE] border-t-4 border-t-[#6D28D9] bg-white px-4 py-3.5 shadow-card transition-shadow hover:shadow-card-hover">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B]">{t('bankAccounts')}</p>
+            <p className="mt-1 text-xl font-bold tabular-nums text-[#4C1D95]">{accounts.length}</p>
+          </div>
+          <div className="rounded-2xl border border-[#EDE9FE] border-t-4 border-t-[#7C3AED] bg-white px-4 py-3.5 shadow-card transition-shadow hover:shadow-card-hover">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B]">{t('currentBalance')}</p>
+            <p className="mt-1 text-xl font-bold tabular-nums text-[#6D28D9]">{money(totalBankBal)}</p>
+          </div>
+          <div className="rounded-2xl border border-[#EDE9FE] border-t-4 border-t-[#059669] bg-white px-4 py-3.5 shadow-card transition-shadow hover:shadow-card-hover">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B]">{t('transactions')}</p>
+            <p className="mt-1 text-xl font-bold tabular-nums text-[#059669]">{transactions.length}</p>
+          </div>
+        </div>
+
+        <main className="flex flex-1 flex-col gap-4 lg:min-h-0 lg:flex-row lg:overflow-hidden">
+          {/* LEFT: Bank Form */}
+          <section className="flex w-full shrink-0 flex-col justify-between rounded-2xl border border-[#EDE9FE] bg-white p-4 shadow-card lg:w-[340px]">
           <div>
             <div className="flex rounded-lg bg-slate-100 p-0.5 text-xs">
               <button
                 type="button"
                 onClick={() => { setLeftTab('txn'); setError(null); }}
-                className={`flex-1 rounded-md py-1.5 font-semibold transition-colors ${leftTab === 'txn' ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-600'}`}
+                className={`flex-1 rounded-md py-1.5 font-semibold transition-colors ${leftTab === 'txn' ? 'bg-white text-[#6D28D9] shadow-sm' : 'text-[#64748B]'}`}
               >
-                Deposit / Withdraw
+                {t('deposit')} / {t('withdraw')}
               </button>
               <button
                 type="button"
                 onClick={() => { setLeftTab('new'); setError(null); }}
-                className={`flex-1 rounded-md py-1.5 font-semibold transition-colors ${leftTab === 'new' ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-600'}`}
+                className={`flex-1 rounded-md py-1.5 font-semibold transition-colors ${leftTab === 'new' ? 'bg-white text-[#6D28D9] shadow-sm' : 'text-[#64748B]'}`}
               >
-                + New Bank
+                + {t('addBankAccount')}
               </button>
             </div>
 
@@ -187,14 +266,20 @@ export default function BanksPage() {
                   <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500">Account</label>
                   <select
                     required
-                    value={selectedAccountId ?? ''}
+                    value={selectedAccount?.status === 'active' ? (selectedAccountId ?? '') : ''}
                     onChange={(e) => { setSelectedAccountId(e.target.value); setPage(1); }}
                     className="mt-1 w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs"
                   >
-                    {accounts.map((a) => (
+                    <option value="" disabled>Select active bank…</option>
+                    {activeAccounts.map((a) => (
                       <option key={a.id} value={a.id}>{a.account_name} ({money(a.current_balance)})</option>
                     ))}
                   </select>
+                  {selectedIsInactive && (
+                    <p className="mt-1 text-[11px] font-medium text-amber-700">
+                      This bank account is inactive. Activate it to record new transactions.
+                    </p>
+                  )}
                 </div>
 
                 <div>
@@ -203,10 +288,10 @@ export default function BanksPage() {
                     <button
                       type="button"
                       onClick={() => setTxnType('deposit')}
-                      className={`inline-flex items-center justify-center gap-1 rounded-lg border py-1.5 font-semibold ${txnType === 'deposit' ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-slate-200 text-slate-600'}`}
+                      className={`inline-flex items-center justify-center gap-1 rounded-lg border py-1.5 font-semibold ${txnType === 'deposit' ? 'border-[#16A36A] bg-[#059669] text-white' : 'border-[#EDE9FE] text-[#64748B]'}`}
                     >
                       <ArrowDownIcon className="h-3.5 w-3.5" />
-                      Deposit
+                      {t('deposit')}
                     </button>
                     <button
                       type="button"
@@ -242,25 +327,25 @@ export default function BanksPage() {
           <button
             type="submit"
             form={leftTab === 'txn' ? 'bank-txn-form' : 'bank-create-form'}
-            disabled={submitting || (leftTab === 'txn' && !selectedAccountId)}
-            className="mt-3 w-full rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-indigo-700 disabled:opacity-50 transition-colors"
+            disabled={submitting || (leftTab === 'txn' && (!selectedAccountId || selectedIsInactive))}
+            className="mt-3 w-full rounded-lg bg-gradient-to-r from-[#6D28D9] to-[#7C3AED] px-4 py-2 text-xs font-semibold text-white shadow-sm transition-colors hover:from-[#5B21B6] hover:to-[#6D28D9] disabled:opacity-50"
           >
-            {submitting ? 'Saving…' : leftTab === 'txn' ? 'Confirm & Print Slip' : leftTab === 'edit' ? 'Update Bank Account' : 'Create Bank Account'}
+            {submitting ? t('saving') : leftTab === 'txn' ? `${t('confirm')} & ${t('print')}` : leftTab === 'edit' ? t('editBankAccount') : t('addBankAccount')}
           </button>
         </section>
 
         {/* RIGHT: Account Cards + Scrollable Transactions Table + Pagination */}
-        <section className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-card">
-          <div className="flex flex-wrap items-center gap-3 border-b border-slate-200 px-4 py-3 shrink-0">
+        <section className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border border-[#EDE9FE] bg-white shadow-card">
+          <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-[#EDE9FE] px-4 py-3">
             {loading ? (
-              <p className="text-xs text-slate-400">Loading accounts…</p>
+              <p className="text-xs text-[#64748B]">{t('loading')}</p>
             ) : (
               accounts.map((a) => {
                 const active = a.id === selectedAccountId;
                 return (
                   <div
                     key={a.id}
-                    className={`flex items-center gap-3 rounded-xl border px-3.5 py-2 text-left transition-all ${active ? 'border-indigo-500 bg-indigo-50/70 shadow-sm' : 'border-slate-200 bg-white hover:bg-slate-50'}`}
+                    className={`flex items-center gap-3 rounded-xl border px-3.5 py-2 text-left transition-all ${active ? 'border-[#7C3AED] bg-[#EDE9FE]/60 shadow-sm' : 'border-[#EDE9FE] bg-white hover:bg-gradient-to-br from-[#F5F3FF] via-[#F8FAFC] to-[#EEF2FF]'}`}
                   >
                     <button
                       type="button"
@@ -268,25 +353,38 @@ export default function BanksPage() {
                       className="flex items-center gap-3 text-left"
                     >
                       <div>
-                        <p className="text-xs font-bold text-slate-900">{a.account_name}</p>
-                        <p className="text-[10px] text-slate-400">{a.bank_name} {a.account_number && `· ${a.account_number}`}</p>
+                        <div className="flex items-center gap-1.5">
+                          <p className="text-xs font-bold text-[#1E1B4B]">{a.account_name}</p>
+                          <span className={`rounded-full px-1.5 py-0.5 text-[9px] font-semibold uppercase ${a.status === 'active' ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-200 text-slate-600'}`}>
+                            {a.status === 'active' ? t('active') : t('inactive')}
+                          </span>
+                        </div>
+                        <p className="text-[10px] text-[#64748B]">{a.bank_name} {a.account_number && `· ${a.account_number}`}</p>
                       </div>
-                      <span className="text-sm font-bold text-indigo-700 tabular-nums">{money(a.current_balance)}</span>
+                      <span className="text-sm font-bold tabular-nums text-[#6D28D9]">{money(a.current_balance)}</span>
                     </button>
-                    <div className="flex items-center gap-1 border-l border-slate-200 pl-2">
+                    <div className="flex items-center gap-1 border-l border-[#EDE9FE] pl-2">
+                      <button
+                        type="button"
+                        onClick={() => handleToggleBankStatus(a)}
+                        title={a.status === 'active' ? t('deactivate') : t('activate')}
+                        className={`rounded p-1 ${a.status === 'active' ? 'text-amber-600 hover:bg-amber-50' : 'text-emerald-600 hover:bg-emerald-50'}`}
+                      >
+                        <PowerIcon className="h-3.5 w-3.5" />
+                      </button>
                       <button
                         type="button"
                         onClick={() => startEditBank(a)}
-                        title="Edit Bank"
-                        className="rounded p-1 text-slate-500 hover:bg-indigo-100 hover:text-indigo-700"
+                        title={t('edit')}
+                        className="rounded p-1 text-[#64748B] hover:bg-[#EDE9FE] hover:text-[#6D28D9]"
                       >
                         <EditIcon className="h-3.5 w-3.5" />
                       </button>
                       <button
                         type="button"
                         onClick={() => handleDeleteBank(a)}
-                        title="Delete Bank"
-                        className="rounded p-1 text-rose-500 hover:bg-rose-50"
+                        title={t('delete')}
+                        className="rounded p-1 text-[#E11D48] hover:bg-[#E11D48]/10"
                       >
                         <TrashIcon className="h-3.5 w-3.5" />
                       </button>
@@ -299,13 +397,13 @@ export default function BanksPage() {
 
           <div className="flex-1 overflow-auto">
             <table className="w-full text-left text-xs">
-              <thead className="sticky top-0 z-10 border-b border-slate-200 bg-slate-50/95 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              <thead className="sticky top-0 z-10 border-b border-[#EDE9FE] bg-[#F5F3FF] text-[11px] font-bold uppercase tracking-wider text-[#1E1B4B]">
                 <tr>
-                  <th className="px-4 py-2.5">Date</th>
-                  <th className="px-4 py-2.5">Type</th>
-                  <th className="px-4 py-2.5 text-right">Amount</th>
-                  <th className="px-4 py-2.5">Narration</th>
-                  <th className="px-4 py-2.5 text-right">Print</th>
+                  <th className="px-4 py-2.5">{t('date')}</th>
+                  <th className="px-4 py-2.5">{t('status')}</th>
+                  <th className="px-4 py-2.5 text-right">{t('amount')}</th>
+                  <th className="px-4 py-2.5">{t('narration')}</th>
+                  <th className="px-4 py-2.5 text-right">{t('actions')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -314,29 +412,65 @@ export default function BanksPage() {
                     <td colSpan={5} className="px-4 py-8 text-center text-slate-400">No transactions yet for this account.</td>
                   </tr>
                 ) : (
-                  paged.pageItems.map((t) => (
-                    <tr key={t.id} className="hover:bg-indigo-50/40 transition-colors">
-                      <td className="px-4 py-2.5 text-slate-600">{t.transaction_date}</td>
+                  paged.pageItems.map((txn) => {
+                    const isManual = !txn.reference_type || txn.reference_type === 'manual';
+                    return (
+                    <tr key={txn.id} className="hover:bg-[#EDE9FE]/40 transition-colors">
+                      <td className="px-4 py-2.5 text-slate-600">{txn.transaction_date}</td>
                       <td className="px-4 py-2.5">
-                        <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold capitalize ${t.transaction_type === 'deposit' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`}>
-                          {t.transaction_type}
+                        <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold capitalize ${txn.transaction_type === 'deposit' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`}>
+                          {txn.transaction_type}
                         </span>
                       </td>
-                      <td className="px-4 py-2.5 text-right font-semibold tabular-nums text-slate-900">{money(t.amount)}</td>
-                      <td className="px-4 py-2.5 text-slate-500">{t.narration || '—'}</td>
+                      <td className="px-4 py-2.5 text-right font-semibold tabular-nums text-slate-900">{money(txn.amount)}</td>
+                      <td className="px-4 py-2.5 text-slate-500">{txn.narration || '—'}</td>
                       <td className="px-4 py-2.5 text-right">
-                        <button
-                          type="button"
-                          onClick={() => printTxn(t)}
-                          title="Print Slip"
-                          aria-label="Print Slip"
-                          className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:bg-indigo-50 hover:text-indigo-700"
-                        >
-                          <PrinterIcon className="h-3.5 w-3.5" />
-                        </button>
+                        <div className="flex items-center justify-end gap-1">
+                          <button
+                            type="button"
+                            onClick={() => printTxn(txn)}
+                            title={t('view')}
+                            aria-label={t('view')}
+                            className="rounded-lg border border-slate-200 p-1.5 text-[#6D28D9] hover:bg-[#EDE9FE]"
+                          >
+                            <EyeIcon className="h-3.5 w-3.5" />
+                          </button>
+                          {isManual && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => startEditTxn(txn)}
+                                title={t('edit')}
+                                aria-label={t('edit')}
+                                className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:bg-slate-100"
+                              >
+                                <EditIcon className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteTxn(txn)}
+                                title={t('delete')}
+                                aria-label={t('delete')}
+                                className="rounded-lg border border-slate-200 p-1.5 text-rose-600 hover:bg-rose-50"
+                              >
+                                <TrashIcon className="h-3.5 w-3.5" />
+                              </button>
+                            </>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => printTxn(txn)}
+                            title={t('print')}
+                            aria-label={t('print')}
+                            className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:bg-[#EDE9FE] hover:text-[#6D28D9]"
+                          >
+                            <PrinterIcon className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
                       </td>
                     </tr>
-                  ))
+                    );
+                  })
                 )}
               </tbody>
             </table>
@@ -351,8 +485,71 @@ export default function BanksPage() {
           />
         </section>
       </main>
+      </div>
 
       <ReceiptModal receipt={receipt} onClose={() => setReceipt(null)} />
+
+      {editingTxn && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+          <div className="w-full max-w-md rounded-2xl border border-[#EDE9FE] bg-white p-5 shadow-xl">
+            <h2 className="border-b border-[#EDE9FE] pb-2 text-sm font-bold text-[#1E1B4B]">
+              {t('edit')} {t('transactions')}
+            </h2>
+            <form onSubmit={handleSaveTxnEdit} className="mt-3 space-y-3 text-xs">
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500">{t('date')}</label>
+                  <input
+                    type="date"
+                    required
+                    value={txnEditForm.transaction_date}
+                    onChange={(e) => setTxnEditForm((f) => ({ ...f, transaction_date: e.target.value }))}
+                    className="mt-1 w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500">Type</label>
+                  <select
+                    value={txnEditForm.transaction_type}
+                    onChange={(e) => setTxnEditForm((f) => ({ ...f, transaction_type: e.target.value }))}
+                    className="mt-1 w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs"
+                  >
+                    <option value="deposit">{t('deposit')}</option>
+                    <option value="withdrawal">{t('withdraw')}</option>
+                  </select>
+                </div>
+              </div>
+              <Field
+                label={`${t('amount')} *`}
+                value={txnEditForm.amount}
+                onChange={(v) => setTxnEditForm((f) => ({ ...f, amount: v }))}
+                required
+              />
+              <Field
+                label={t('narration')}
+                value={txnEditForm.narration}
+                onChange={(v) => setTxnEditForm((f) => ({ ...f, narration: v }))}
+              />
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingTxn(null)}
+                  className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                >
+                  {t('cancel')}
+                </button>
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="rounded-lg bg-gradient-to-r from-[#6D28D9] to-[#7C3AED] px-4 py-1.5 text-xs font-semibold text-white hover:from-[#5B21B6] hover:to-[#6D28D9] disabled:opacity-50"
+                >
+                  {submitting ? t('saving') : t('save')}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

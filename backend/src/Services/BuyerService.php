@@ -99,10 +99,60 @@ final class BuyerService
         return array_map(fn (array $row) => $this->formatBuyer($row), $this->buyers->listAll());
     }
 
+    public function update(
+        string $id,
+        string $buyerName,
+        ?string $contact,
+        ?string $address,
+        string $desiredCent,
+        string $desiredRatePerCent,
+        string $advance = '0',
+    ): array {
+        $existing = $this->buyers->findById($id);
+        if ($existing === null) {
+            throw new BusinessException('Buyer not found.', 404);
+        }
+        if (trim($buyerName) === '') {
+            throw new BusinessException('Buyer name is required.', 422);
+        }
+
+        $centHundredths = LandValue::centToHundredths($desiredCent);
+        $rateMinor = Money::toMinorUnits($desiredRatePerCent);
+        $offerMinor = LandValue::total($centHundredths, $rateMinor);
+        $advanceMinor = Money::toMinorUnits($advance);
+        if ($advanceMinor > $offerMinor) {
+            throw new BusinessException('Advance cannot exceed the offer amount.', 422);
+        }
+
+        $this->buyers->update($id, [
+            'buyer_name' => $buyerName,
+            'contact' => $contact,
+            'address' => $address,
+            'offer_amount' => $offerMinor,
+            'advance' => $advanceMinor,
+            'balance' => $offerMinor - $advanceMinor,
+            'desired_cent_hundredths' => $centHundredths,
+            'desired_rate_per_cent' => $rateMinor,
+        ], gmdate('Y-m-d\TH:i:s\Z'));
+
+        return $this->formatBuyer($this->buyers->findById($id));
+    }
+
+    public function delete(string $id): void
+    {
+        if ($this->buyers->findById($id) === null) {
+            throw new BusinessException('Buyer not found.', 404);
+        }
+        if ($this->buyers->hasSales($id)) {
+            throw new BusinessException('Cannot delete this buyer because a confirmed land sale is linked to this buyer.', 409);
+        }
+        $this->buyers->delete($id);
+    }
+
     private function formatBuyer(array $row): array
     {
         if (isset($row['desired_cent_hundredths']) && $row['desired_cent_hundredths'] !== null) {
-            $row['desired_cent'] = LandValue::hundredthsToCent((int) $row['desired_cent_hundredths']);
+            $row['desired_cent'] = LandValue::hundredthsToCentString((int) $row['desired_cent_hundredths']);
         } else {
             $row['desired_cent'] = null;
         }

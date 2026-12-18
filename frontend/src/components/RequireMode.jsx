@@ -30,7 +30,7 @@ export default function RequireMode({ children }) {
           <button
             type="button"
             onClick={() => window.location.reload()}
-            className="mt-4 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
+            className="mt-4 rounded-lg bg-gradient-to-r from-[#6D28D9] to-[#7C3AED] px-4 py-2 text-xs font-semibold text-white hover:from-[#5B21B6] hover:to-[#6D28D9]"
           >
             Retry Connection
           </button>

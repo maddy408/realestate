@@ -5,6 +5,7 @@ import Pagination, { usePagination } from './Pagination';
 import ReceiptModal from './ReceiptModal';
 import { banksApi } from '../api/banksApi';
 import { apiErrorMessage } from '../api/client';
+import { useT } from '../support/i18n';
 
 function money(v) {
   return `₹${Number(v || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`;
@@ -22,6 +23,7 @@ const BLANK_ENTRY = {
 };
 
 export default function IncomeExpenseManager({ kind, api, title }) {
+  const t = useT();
   const [entries, setEntries] = useState([]);
   const [categories, setCategories] = useState([]);
   const [banks, setBanks] = useState([]);
@@ -30,26 +32,26 @@ export default function IncomeExpenseManager({ kind, api, title }) {
   const [categoryFilter, setCategoryFilter] = useState('');
   const [methodFilter, setMethodFilter] = useState('');
   const [loading, setLoading] = useState(true);
-  const [leftTab, setLeftTab] = useState('entry'); // 'entry' | 'category'
-  const [editingEntryId, setEditingEntryId] = useState(null);
+  const [activeTab, setActiveTab] = useState('entry'); // 'entry' | 'category'
   const [entryForm, setEntryForm] = useState(() => ({ ...BLANK_ENTRY }));
-  const [inactiveCatIds, setInactiveCatIds] = useState([]);
-  const [newCategoryName, setNewCategoryName] = useState('');
-
-  function toggleCategoryActive(catId) {
-    setInactiveCatIds((prev) =>
-      prev.includes(catId) ? prev.filter((id) => id !== catId) : [...prev, catId],
-    );
-  }
-
-  function removeCategoryLocal(catId) {
-    setCategories((list) => list.filter((c) => c.id !== catId));
-  }
+  const [editingCategoryId, setEditingCategoryId] = useState(null);
+  const [categoryForm, setCategoryForm] = useState({ name: '', status: 'active' });
   const [error, setError] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const [receipt, setReceipt] = useState(null);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
+
+  function loadCategories() {
+    return api.listCategories().then((list) => {
+      setCategories(list);
+      const firstActive = list.find((c) => c.status !== 'inactive');
+      setEntryForm((f) => {
+        const currentStillActive = list.some((c) => c.id === f.category_id && c.status !== 'inactive');
+        return { ...f, category_id: currentStillActive ? f.category_id : (firstActive?.id || '') };
+      });
+    });
+  }
 
   function load(from, to, categoryId) {
     setLoading(true);
@@ -61,34 +63,16 @@ export default function IncomeExpenseManager({ kind, api, title }) {
 
   useEffect(() => {
     load(undefined, undefined, undefined);
-    api.listCategories().then((list) => {
-      setCategories(list);
-      setEntryForm((f) => ({ ...f, category_id: f.category_id || list[0]?.id || '' }));
-    }).catch(() => {});
-    banksApi.list().then(setBanks).catch(() => {});
+    loadCategories().catch(() => {});
+    banksApi.listActive().then(setBanks).catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const activeCategories = categories.filter((c) => c.status !== 'inactive');
   const filteredEntries = entries.filter(
     (e) => !methodFilter || (e.payment_method ?? '').toLowerCase() === methodFilter,
   );
   const paged = usePagination(filteredEntries, page, pageSize);
-
-  function startEditEntry(e) {
-    setLeftTab('entry');
-    setEditingEntryId(e.id);
-    setEntryForm({
-      category_id: e.category_id ?? '',
-      entry_date: e.entry_date ?? new Date().toISOString().slice(0, 10),
-      amount: e.amount ?? '',
-      payment_method: e.payment_method ?? 'cash',
-      bank_account_id: e.bank_account_id ?? '',
-      bill_number: e.bill_number ?? '',
-      receipt_number: e.receipt_number ?? '',
-      narration: e.narration ?? '',
-    });
-    setError(null);
-  }
 
   function handleFilter(e) {
     e.preventDefault();
@@ -96,20 +80,61 @@ export default function IncomeExpenseManager({ kind, api, title }) {
     load(dateFrom, dateTo, categoryFilter);
   }
 
-  async function handleCreateCategory(e) {
+  async function handleSaveCategory(e) {
     e.preventDefault();
     setSubmitting(true);
     setError(null);
     try {
-      const category = await api.createCategory(newCategoryName);
-      setCategories((list) => [...list, category].sort((a, b) => a.name.localeCompare(b.name)));
-      setNewCategoryName('');
-      setLeftTab('entry');
-      setEntryForm((f) => ({ ...f, category_id: category.id }));
+      if (editingCategoryId) {
+        await api.updateCategory(editingCategoryId, {
+          name: categoryForm.name,
+          status: categoryForm.status,
+        });
+      } else {
+        await api.createCategory(categoryForm.name, categoryForm.status);
+      }
+      setEditingCategoryId(null);
+      setCategoryForm({ name: '', status: 'active' });
+      await loadCategories();
     } catch (err) {
-      setError(apiErrorMessage(err, 'Could not create the category.'));
+      setError(apiErrorMessage(err, 'Could not save the category.'));
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  function startEditCategory(cat) {
+    setEditingCategoryId(cat.id);
+    setCategoryForm({ name: cat.name ?? '', status: cat.status ?? 'active' });
+    setError(null);
+  }
+
+  function cancelEditCategory() {
+    setEditingCategoryId(null);
+    setCategoryForm({ name: '', status: 'active' });
+    setError(null);
+  }
+
+  async function handleToggleCategoryStatus(cat) {
+    const nextStatus = cat.status === 'inactive' ? 'active' : 'inactive';
+    setError(null);
+    try {
+      await api.setCategoryStatus(cat.id, nextStatus);
+      await loadCategories();
+    } catch (err) {
+      setError(apiErrorMessage(err, 'Could not update category status.'));
+    }
+  }
+
+  async function handleDeleteCategory(cat) {
+    if (!window.confirm(`Delete category "${cat.name}"?`)) return;
+    setError(null);
+    try {
+      await api.deleteCategory(cat.id);
+      if (editingCategoryId === cat.id) cancelEditCategory();
+      await loadCategories();
+    } catch (err) {
+      setError(apiErrorMessage(err, 'Could not delete category.'));
     }
   }
 
@@ -171,34 +196,55 @@ export default function IncomeExpenseManager({ kind, api, title }) {
   const total = entries.reduce((sum, e) => sum + Number(e.amount), 0);
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden bg-[#f4f6fb]">
+    <div className="flex min-h-screen flex-col bg-gradient-to-br from-[#F5F3FF] via-[#F8FAFC] to-[#EEF2FF] lg:h-screen lg:overflow-hidden">
       <AppHeader />
 
-      <main className="flex flex-1 flex-col gap-3 overflow-hidden p-4">
-        {/* TOP: Compact non-scrolling Form */}
-        <section className="shrink-0 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-card">
-          <div>
-            <div className="flex rounded-lg bg-slate-100 p-0.5 text-xs">
-              <button
-                type="button"
-                onClick={() => { setLeftTab('entry'); setError(null); }}
-                className={`flex-1 rounded-md py-1.5 font-semibold transition-colors ${leftTab === 'entry' ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-600'}`}
-              >
-                + {kind === 'income' ? 'Income' : 'Expense'}
-              </button>
-              <button
-                type="button"
-                onClick={() => { setLeftTab('category'); setError(null); }}
-                className={`flex-1 rounded-md py-1.5 font-semibold transition-colors ${leftTab === 'category' ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-600'}`}
-              >
-                + Category
-              </button>
-            </div>
+      <div className="flex flex-1 flex-col gap-3 p-4 lg:min-h-0 lg:overflow-hidden">
+        {/* Top Mode Tabs + Summary KPI Strip */}
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-3">
+          <div className="inline-flex rounded-xl border border-[#EDE9FE] bg-white p-1 shadow-sm">
+            <button
+              type="button"
+              onClick={() => { setActiveTab('entry'); setError(null); }}
+              className={`rounded-lg px-4 py-1.5 text-xs font-semibold transition-colors ${activeTab === 'entry' ? 'bg-gradient-to-r from-[#6D28D9] to-[#7C3AED] text-white shadow-sm' : 'text-[#64748B] hover:text-[#1E1B4B]'}`}
+            >
+              {title}
+            </button>
+            <button
+              type="button"
+              onClick={() => { setActiveTab('category'); setError(null); }}
+              className={`rounded-lg px-4 py-1.5 text-xs font-semibold transition-colors ${activeTab === 'category' ? 'bg-gradient-to-r from-[#6D28D9] to-[#7C3AED] text-white shadow-sm' : 'text-[#64748B] hover:text-[#1E1B4B]'}`}
+            >
+              {t('categories')}
+            </button>
+          </div>
 
-            {leftTab === 'entry' ? (
+          <div className="grid flex-1 grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="rounded-2xl border border-[#EDE9FE] border-t-4 border-t-[#6D28D9] bg-white px-4 py-2.5 shadow-card">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B]">{title}</p>
+              <p className="mt-0.5 text-lg font-bold tabular-nums text-[#4C1D95]">{filteredEntries.length}</p>
+            </div>
+            <div className={`rounded-2xl border border-[#EDE9FE] border-t-4 ${kind === 'income' ? 'border-t-[#059669]' : 'border-t-[#E11D48]'} bg-white px-4 py-2.5 shadow-card`}>
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B]">{t('total')}</p>
+              <p className={`mt-0.5 text-lg font-bold tabular-nums ${kind === 'income' ? 'text-[#059669]' : 'text-[#E11D48]'}`}>{money(total)}</p>
+            </div>
+            <div className="rounded-2xl border border-[#EDE9FE] border-t-4 border-t-[#7C3AED] bg-white px-4 py-2.5 shadow-card">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B]">{t('categories')}</p>
+              <p className="mt-0.5 text-lg font-bold tabular-nums text-[#6D28D9]">{activeCategories.length} / {categories.length}</p>
+            </div>
+          </div>
+        </div>
+
+        {activeTab === 'entry' ? (
+        <main className="flex flex-1 flex-col gap-4 lg:min-h-0 lg:flex-row lg:overflow-hidden">
+          {/* LEFT: Entry Form ONLY */}
+          <section className="flex w-full shrink-0 flex-col justify-between overflow-hidden rounded-2xl border border-[#EDE9FE] bg-white p-4 shadow-card lg:w-[350px]">
+            <div>
+              <h2 className="-mx-4 -mt-4 mb-3 bg-gradient-to-r from-[#5B21B6] via-[#6D28D9] to-[#7C3AED] px-4 py-3 text-sm font-bold text-white">+ {title}</h2>
+
               <form id="ie-entry-form" onSubmit={handleCreateEntry} className="mt-3 space-y-2.5 text-xs">
                 <div>
-                  <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500">Category *</label>
+                  <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500">{t('category')} *</label>
                   <select
                     value={entryForm.category_id}
                     onChange={(e) => setEntryForm((f) => ({ ...f, category_id: e.target.value }))}
@@ -206,7 +252,7 @@ export default function IncomeExpenseManager({ kind, api, title }) {
                     className="mt-1 w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs"
                   >
                     <option value="" disabled>Select category…</option>
-                    {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                    {activeCategories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                   </select>
                 </div>
 
@@ -250,99 +296,54 @@ export default function IncomeExpenseManager({ kind, api, title }) {
 
                 <Field label="Narration" value={entryForm.narration} onChange={(v) => setEntryForm((f) => ({ ...f, narration: v }))} />
               </form>
-            ) : (
-              <div className="mt-3 space-y-3">
-                <form id="ie-cat-form" onSubmit={handleCreateCategory} className="space-y-2.5 text-xs">
-                  <Field label="New Category Name *" value={newCategoryName} onChange={setNewCategoryName} required />
-                </form>
-                <div className="max-h-60 overflow-auto rounded-xl border border-slate-200">
-                  <table className="w-full text-left text-xs">
-                    <thead className="sticky top-0 border-b border-slate-200 bg-slate-50 text-[10px] font-semibold uppercase text-slate-500">
-                      <tr>
-                        <th className="px-2.5 py-1.5">Category</th>
-                        <th className="px-2.5 py-1.5 text-right">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {categories.map((c) => {
-                        const isInactive = inactiveCatIds.includes(c.id);
-                        return (
-                          <tr key={c.id} className="hover:bg-indigo-50/40">
-                            <td className="px-2.5 py-1.5 font-medium text-slate-800">
-                              {c.name}
-                              <span className={`ml-2 rounded-full px-1.5 py-0.5 text-[9px] font-semibold ${isInactive ? 'bg-slate-200 text-slate-600' : 'bg-emerald-100 text-emerald-700'}`}>
-                                {isInactive ? 'Inactive' : 'Active'}
-                              </span>
-                            </td>
-                            <td className="px-2.5 py-1.5 text-right">
-                              <div className="flex items-center justify-end gap-1">
-                                <button type="button" onClick={() => setNewCategoryName(c.name)} title="Edit Category" className="rounded border border-slate-200 p-1 text-slate-600 hover:bg-slate-100">
-                                  <EditIcon className="h-3 w-3" />
-                                </button>
-                                <button type="button" onClick={() => toggleCategoryActive(c.id)} title={isInactive ? 'Activate Category' : 'Deactivate Category'} className={`rounded border border-slate-200 p-1 ${isInactive ? 'text-emerald-600 hover:bg-emerald-50' : 'text-amber-600 hover:bg-amber-50'}`}>
-                                  <PowerIcon className="h-3 w-3" />
-                                </button>
-                                <button type="button" onClick={() => removeCategoryLocal(c.id)} title="Delete Category" className="rounded border border-slate-200 p-1 text-rose-600 hover:bg-rose-50">
-                                  <TrashIcon className="h-3 w-3" />
-                                </button>
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            )}
 
-            {error && <p className="mt-2 rounded-lg bg-rose-50 px-2.5 py-1.5 text-xs text-rose-700">{error}</p>}
-          </div>
+              {error && <p className="mt-2 rounded-lg bg-rose-50 px-2.5 py-1.5 text-xs text-rose-700">{error}</p>}
+            </div>
 
-          <button
-            type="submit"
-            form={leftTab === 'entry' ? 'ie-entry-form' : 'ie-cat-form'}
-            disabled={submitting}
-            className="mt-3 w-full rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-indigo-700 disabled:opacity-50 transition-colors"
-          >
-            {submitting ? 'Saving…' : leftTab === 'entry' ? 'Save & Print Voucher' : 'Save Category'}
-          </button>
-        </section>
+            <button
+              type="submit"
+              form="ie-entry-form"
+              disabled={submitting}
+              className="mt-3 w-full rounded-lg bg-gradient-to-r from-[#6D28D9] to-[#7C3AED] px-4 py-2 text-xs font-semibold text-white shadow-sm transition-colors hover:from-[#5B21B6] hover:to-[#6D28D9] disabled:opacity-50"
+            >
+              {submitting ? t('saving') : `${t('save')} & ${t('print')}`}
+            </button>
+          </section>
 
         {/* RIGHT: Filter + Scrollable Table + Pagination */}
-        <section className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-card">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-4 py-3 shrink-0">
+        <section className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border border-[#EDE9FE] bg-white shadow-card">
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[#EDE9FE] px-4 py-3">
             <div className="flex items-center gap-3">
-              <h1 className="text-sm font-bold text-slate-900">{title}</h1>
-              <span className="rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs font-bold text-indigo-700 tabular-nums">
-                Total: {money(total)}
+              <h1 className="text-sm font-bold text-[#1E1B4B]">{title}</h1>
+              <span className="rounded-md bg-[#EDE9FE] px-2.5 py-0.5 text-xs font-bold tabular-nums text-[#6D28D9]">
+                {t('total')}: {money(total)}
               </span>
             </div>
             <form onSubmit={handleFilter} className="flex flex-wrap items-center gap-2">
               <input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="rounded-lg border border-slate-200 px-2 py-1 text-xs" />
               <input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="rounded-lg border border-slate-200 px-2 py-1 text-xs" />
-              <select value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)} className="rounded-lg border border-slate-200 px-2 py-1 text-xs">
-                <option value="">All categories</option>
+              <select value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)} className="rounded-lg border border-[#EDE9FE] px-2 py-1 text-xs">
+                <option value="">{t('allCategories')}</option>
                 {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
               </select>
-              <select value={methodFilter} onChange={(e) => { setMethodFilter(e.target.value); setPage(1); }} className="rounded-lg border border-slate-200 px-2 py-1 text-xs">
-                <option value="">All methods</option>
+              <select value={methodFilter} onChange={(e) => { setMethodFilter(e.target.value); setPage(1); }} className="rounded-lg border border-[#EDE9FE] px-2 py-1 text-xs">
+                <option value="">{t('allMethods')}</option>
                 {['cash', 'bank', 'upi', 'cheque'].map((m) => <option key={m} value={m}>{m.toUpperCase()}</option>)}
               </select>
-              <button type="submit" className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700">
-                Filter
+              <button type="submit" className="rounded-lg bg-gradient-to-r from-[#6D28D9] to-[#7C3AED] px-3 py-1.5 text-xs font-semibold text-white hover:from-[#5B21B6] hover:to-[#6D28D9]">
+                {t('filter')}
               </button>
             </form>
           </div>
 
           <div className="flex-1 overflow-auto">
             <table className="w-full text-left text-xs">
-              <thead className="sticky top-0 z-10 border-b border-slate-200 bg-slate-50/95 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              <thead className="sticky top-0 z-10 border-b border-[#EDE9FE] bg-[#F5F3FF] text-[11px] font-bold uppercase tracking-wider text-[#1E1B4B]">
                 <tr>
-                  <th className="px-4 py-2.5">Date</th>
-                  <th className="px-4 py-2.5">Category</th>
-                  <th className="px-4 py-2.5">Method</th>
-                  <th className="px-4 py-2.5 text-right">Amount</th>
+                  <th className="px-4 py-2.5">{t('date')}</th>
+                  <th className="px-4 py-2.5">{t('category')}</th>
+                  <th className="px-4 py-2.5">{t('paymentMethod')}</th>
+                  <th className="px-4 py-2.5 text-right">{t('amount')}</th>
                   <th className="px-4 py-2.5">Narration</th>
                   <th className="px-4 py-2.5 text-right">Actions</th>
                 </tr>
@@ -351,7 +352,7 @@ export default function IncomeExpenseManager({ kind, api, title }) {
                 {loading && <tr><td colSpan={6} className="px-4 py-8 text-center text-slate-400">Loading…</td></tr>}
                 {!loading && paged.pageItems.length === 0 && <tr><td colSpan={6} className="px-4 py-8 text-center text-slate-400">No entries found.</td></tr>}
                 {!loading && paged.pageItems.map((e) => (
-                  <tr key={e.id} className="hover:bg-indigo-50/40 transition-colors">
+                  <tr key={e.id} className="hover:bg-[#EDE9FE]/40 transition-colors">
                     <td className="px-4 py-2.5 text-slate-600">{e.entry_date}</td>
                     <td className="px-4 py-2.5 font-semibold text-slate-900">{e.category_name}</td>
                     <td className="px-4 py-2.5 uppercase text-slate-500">{e.payment_method}</td>
@@ -361,19 +362,10 @@ export default function IncomeExpenseManager({ kind, api, title }) {
                       <div className="flex items-center justify-end gap-1">
                         <button
                           type="button"
-                          onClick={() => startEditEntry(e)}
-                          title="Edit Entry"
-                          aria-label="Edit Entry"
-                          className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:bg-slate-100"
-                        >
-                          <EditIcon className="h-3.5 w-3.5" />
-                        </button>
-                        <button
-                          type="button"
                           onClick={() => printEntry(e)}
                           title="View Voucher"
                           aria-label="View Voucher"
-                          className="rounded-lg border border-slate-200 p-1.5 text-indigo-600 hover:bg-indigo-50"
+                          className="rounded-lg border border-slate-200 p-1.5 text-[#6D28D9] hover:bg-[#EDE9FE]"
                         >
                           <EyeIcon className="h-3.5 w-3.5" />
                         </button>
@@ -382,7 +374,7 @@ export default function IncomeExpenseManager({ kind, api, title }) {
                           onClick={() => printEntry(e)}
                           title="Print Voucher"
                           aria-label="Print Voucher"
-                          className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:bg-indigo-50 hover:text-indigo-700"
+                          className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:bg-[#EDE9FE] hover:text-[#6D28D9]"
                         >
                           <PrinterIcon className="h-3.5 w-3.5" />
                         </button>
@@ -412,6 +404,133 @@ export default function IncomeExpenseManager({ kind, api, title }) {
           />
         </section>
       </main>
+      ) : (
+        <main className="flex flex-1 flex-col gap-4 lg:min-h-0 lg:flex-row lg:overflow-hidden">
+          {/* LEFT: Simple Category Form (Name + Active/Inactive ONLY) */}
+          <section className="flex w-full shrink-0 flex-col justify-between rounded-2xl border border-[#EDE9FE] bg-white p-4 shadow-card lg:w-[350px]">
+            <div>
+              <h2 className="border-b border-[#EDE9FE] pb-2 text-sm font-bold text-[#1E1B4B]">
+                {editingCategoryId ? `${t('edit')} ${t('category')}` : `+ ${t('category')}`}
+              </h2>
+              <form id="ie-cat-form" onSubmit={handleSaveCategory} className="mt-3 space-y-3 text-xs">
+                <Field
+                  label={`${t('category')} ${t('name')} *`}
+                  value={categoryForm.name}
+                  onChange={(v) => setCategoryForm((f) => ({ ...f, name: v }))}
+                  required
+                />
+                <div>
+                  <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500">{t('status')}</label>
+                  <select
+                    value={categoryForm.status}
+                    onChange={(e) => setCategoryForm((f) => ({ ...f, status: e.target.value }))}
+                    className="mt-1 w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs"
+                  >
+                    <option value="active">{t('active')}</option>
+                    <option value="inactive">{t('inactive')}</option>
+                  </select>
+                </div>
+              </form>
+              {error && <p className="mt-2 rounded-lg bg-rose-50 px-2.5 py-1.5 text-xs text-rose-700">{error}</p>}
+            </div>
+
+            <div className="mt-3 flex gap-2">
+              {editingCategoryId && (
+                <button
+                  type="button"
+                  onClick={cancelEditCategory}
+                  className="rounded-lg border border-[#EDE9FE] px-4 py-2 text-xs font-semibold text-[#64748B] hover:bg-gradient-to-br from-[#F5F3FF] via-[#F8FAFC] to-[#EEF2FF]"
+                >
+                  {t('cancel')}
+                </button>
+              )}
+              <button
+                type="submit"
+                form="ie-cat-form"
+                disabled={submitting}
+                className="flex-1 rounded-lg bg-gradient-to-r from-[#6D28D9] to-[#7C3AED] px-4 py-2 text-xs font-semibold text-white shadow-sm transition-colors hover:from-[#5B21B6] hover:to-[#6D28D9] disabled:opacity-50"
+              >
+                {submitting ? t('saving') : t('save')}
+              </button>
+            </div>
+          </section>
+
+          {/* RIGHT: Category Management Table */}
+          <section className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border border-[#EDE9FE] bg-white shadow-card">
+            <div className="flex shrink-0 items-center justify-between border-b border-[#EDE9FE] px-4 py-3">
+              <h1 className="text-sm font-bold text-[#1E1B4B]">{title} — {t('categories')}</h1>
+              <span className="rounded-md bg-[#EDE9FE] px-2.5 py-0.5 text-xs font-bold tabular-nums text-[#6D28D9]">
+                {activeCategories.length} {t('active')} / {categories.length} {t('total')}
+              </span>
+            </div>
+
+            <div className="flex-1 overflow-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="sticky top-0 z-10 border-b border-[#EDE9FE] bg-[#F5F3FF] text-[11px] font-bold uppercase tracking-wider text-[#1E1B4B]">
+                  <tr>
+                    <th className="px-4 py-2.5">{t('category')}</th>
+                    <th className="px-4 py-2.5">{t('status')}</th>
+                    <th className="px-4 py-2.5 text-right">{t('actions')}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {categories.length === 0 ? (
+                    <tr>
+                      <td colSpan={3} className="px-4 py-8 text-center text-slate-400">No categories found.</td>
+                    </tr>
+                  ) : (
+                    categories.map((c) => {
+                      const isInactive = c.status === 'inactive';
+                      return (
+                        <tr key={c.id} className="hover:bg-[#EDE9FE]/40 transition-colors">
+                          <td className="px-4 py-2.5 font-semibold text-slate-900">{c.name}</td>
+                          <td className="px-4 py-2.5">
+                            <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase ${isInactive ? 'bg-slate-200 text-slate-600' : 'bg-emerald-100 text-emerald-700'}`}>
+                              {isInactive ? t('inactive') : t('active')}
+                            </span>
+                          </td>
+                          <td className="px-4 py-2.5 text-right">
+                            <div className="flex items-center justify-end gap-1">
+                              <button
+                                type="button"
+                                onClick={() => startEditCategory(c)}
+                                title={t('edit')}
+                                aria-label={t('edit')}
+                                className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:bg-slate-100"
+                              >
+                                <EditIcon className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleToggleCategoryStatus(c)}
+                                title={isInactive ? t('activate') : t('deactivate')}
+                                aria-label={isInactive ? t('activate') : t('deactivate')}
+                                className={`rounded-lg border border-slate-200 p-1.5 ${isInactive ? 'text-emerald-600 hover:bg-emerald-50' : 'text-amber-600 hover:bg-amber-50'}`}
+                              >
+                                <PowerIcon className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteCategory(c)}
+                                title={t('delete')}
+                                aria-label={t('delete')}
+                                className="rounded-lg border border-slate-200 p-1.5 text-rose-600 hover:bg-rose-50"
+                              >
+                                <TrashIcon className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </main>
+      )}
+      </div>
 
       <ReceiptModal receipt={receipt} onClose={() => setReceipt(null)} />
     </div>

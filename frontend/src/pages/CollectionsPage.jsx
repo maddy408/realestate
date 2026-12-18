@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import AppHeader from '../components/AppHeader';
 import { CashIcon, EyeIcon, PrinterIcon } from '../components/Icons';
@@ -7,39 +7,21 @@ import ReceiptModal from '../components/ReceiptModal';
 import { banksApi } from '../api/banksApi';
 import { apiErrorMessage } from '../api/client';
 import { collectionsApi, financeApi } from '../api/financeApi';
+import { getLoanDailyDue, getUnpaidInterestForDate } from '../support/loanSchedule';
+import { useT } from '../support/i18n';
 
 function money(v) {
   return `₹${Number(v || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`;
 }
 
 function computeDailyDue(doc) {
-  const principal = Number(doc.principal_amount || 0);
-  const profit = Number(doc.profit_amount || 0);
-  const totalPayable = principal + profit;
-  const outstanding = Number(doc.total_outstanding ?? Math.max(0, totalPayable - Number(doc.principal_collected || 0) - Number(doc.profit_collected || 0)));
-
-  if (outstanding <= 0) return 0;
-
-  let totalDays = 30;
-  if (doc.start_date && doc.due_date) {
-    const start = new Date(doc.start_date);
-    const due = new Date(doc.due_date);
-    totalDays = Math.max(1, Math.round((due - start) / 86400000));
-  }
-
-  if (doc.profit_type === 'daily') {
-    return (principal / totalDays) + profit;
-  }
-  if (doc.profit_type === 'monthly') {
-    return (principal / totalDays) + (profit / 30);
-  }
-
-  return totalPayable / totalDays;
+  return getLoanDailyDue(doc);
 }
 
 const TODAY = new Date().toISOString().slice(0, 10);
 
 export default function CollectionsPage() {
+  const t = useT();
   const [tab, setTab] = useState('loans'); // 'loans' | 'recent'
   const [loans, setLoans] = useState([]);
   const [recent, setRecent] = useState([]);
@@ -67,7 +49,7 @@ export default function CollectionsPage() {
     Promise.all([
       financeApi.search(searchQuery),
       collectionsApi.listRecent(),
-      banksApi.list(),
+      banksApi.listActive(),
     ])
       .then(([loanRows, recentRows, bankRows]) => {
         setLoans(loanRows);
@@ -87,8 +69,41 @@ export default function CollectionsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const didMountSearch = useRef(false);
+  const skipNextDebounce = useRef(false);
+
+  useEffect(() => {
+    if (!didMountSearch.current) {
+      didMountSearch.current = true;
+      return;
+    }
+    if (skipNextDebounce.current) {
+      skipNextDebounce.current = false;
+      return;
+    }
+    const timer = setTimeout(() => {
+      setPage(1);
+      loadAll(query.trim() || undefined);
+    }, 300);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [query]);
+
   function selectForCollect(loan) {
     setSelectedLoan(loan);
+    const hasDailyInterest = Number(loan.daily_interest_amount || 0) > 0;
+    if (hasDailyInterest) {
+      const loanCols = recent.filter((c) => c.finance_document_id === loan.id);
+      const unpaidInterest = getUnpaidInterestForDate(loan, loanCols, form.collection_date || TODAY);
+      setForm((f) => ({
+        ...f,
+        principal_collected: '0',
+        profit_collected: String(unpaidInterest),
+        narration: `Daily interest collection for ${loan.document_number}`,
+      }));
+      return;
+    }
+
     const daily = computeDailyDue(loan);
     const maxP = Number(loan.principal_outstanding ?? loan.principal_amount ?? 0);
     const suggested = Math.min(maxP, Math.round(daily));
@@ -127,6 +142,13 @@ export default function CollectionsPage() {
     e.preventDefault();
     setPage(1);
     loadAll(query.trim() || undefined);
+  }
+
+  function handleClearSearch() {
+    if (query !== '') skipNextDebounce.current = true;
+    setQuery('');
+    setPage(1);
+    loadAll(undefined);
   }
 
   async function handleCollect(e) {
@@ -191,32 +213,57 @@ export default function CollectionsPage() {
     });
   }
 
+  const openLoansCount = loans.filter((l) => l.status !== 'closed' && Number(l.total_outstanding || 0) > 0).length;
+  const totalOutstandingAmt = loans.reduce((s, l) => s + Number(l.total_outstanding || 0), 0);
+  const recentCollectedAmt = recent.reduce((s, r) => s + Number(r.principal_collected || 0) + Number(r.profit_collected || 0), 0);
+
   return (
-    <div className="flex h-screen flex-col overflow-hidden bg-[#f4f6fb]">
+    <div className="flex min-h-screen flex-col bg-gradient-to-br from-[#F5F3FF] via-[#F8FAFC] to-[#EEF2FF] lg:h-screen lg:overflow-hidden">
       <AppHeader />
 
-      <main className="flex flex-1 gap-4 overflow-hidden p-4">
-        {/* LEFT: Non-scrolling Collect Form */}
-        <section className="flex w-[340px] lg:w-[370px] shrink-0 flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-4 shadow-card">
-          <div>
-            <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
-              <h1 className="text-sm font-bold text-slate-900">Collect Payment</h1>
-              {selectedLoan && (
-                <span className="rounded-full bg-indigo-50 px-2.5 py-0.5 text-[11px] font-semibold text-indigo-700">
-                  {selectedLoan.document_number}
-                </span>
-              )}
-            </div>
+      <div className="flex flex-1 flex-col gap-3 p-4 lg:min-h-0 lg:overflow-hidden">
+        {/* Collections Summary Strip */}
+        <div className="grid shrink-0 grid-cols-2 gap-3 lg:grid-cols-4">
+          <div className="rounded-2xl border border-[#EDE9FE] border-t-4 border-t-[#6D28D9] bg-white px-4 py-3.5 shadow-card transition-shadow hover:shadow-card-hover">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B]">{t('loans')}</p>
+            <p className="mt-1 text-xl font-bold tabular-nums text-[#4C1D95]">{openLoansCount}</p>
+          </div>
+          <div className="rounded-2xl border border-[#EDE9FE] border-t-4 border-t-[#E11D48] bg-white px-4 py-3.5 shadow-card transition-shadow hover:shadow-card-hover">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B]">{t('totalOutstanding')}</p>
+            <p className="mt-1 text-xl font-bold tabular-nums text-[#E11D48]">{money(totalOutstandingAmt)}</p>
+          </div>
+          <div className="rounded-2xl border border-[#EDE9FE] border-t-4 border-t-[#7C3AED] bg-white px-4 py-3.5 shadow-card transition-shadow hover:shadow-card-hover">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B]">{t('recentReceipts')}</p>
+            <p className="mt-1 text-xl font-bold tabular-nums text-[#6D28D9]">{recent.length}</p>
+          </div>
+          <div className="rounded-2xl border border-[#EDE9FE] border-t-4 border-t-[#059669] bg-white px-4 py-3.5 shadow-card transition-shadow hover:shadow-card-hover">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B]">{t('totalCollection')}</p>
+            <p className="mt-1 text-xl font-bold tabular-nums text-[#059669]">{money(recentCollectedAmt)}</p>
+          </div>
+        </div>
+
+        <main className="flex flex-1 flex-col gap-4 lg:min-h-0 lg:flex-row lg:overflow-hidden">
+          {/* LEFT: Collect Form */}
+          <section className="flex w-full shrink-0 flex-col justify-between overflow-hidden rounded-2xl border border-[#EDE9FE] bg-white p-4 shadow-card lg:w-[360px]">
+            <div>
+              <div className="-mx-4 -mt-4 mb-3 flex items-center justify-between bg-gradient-to-r from-[#5B21B6] via-[#6D28D9] to-[#7C3AED] px-4 py-3 text-white">
+                <h1 className="text-sm font-bold">{t('recordCollection')}</h1>
+                {selectedLoan && (
+                  <span className="rounded-md bg-white/20 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-white">
+                    {selectedLoan.document_number}
+                  </span>
+                )}
+              </div>
 
             {selectedLoan ? (
               <>
-                <div className="mt-3 rounded-xl border border-indigo-100 bg-indigo-50/50 p-3 text-xs">
+                <div className="mt-3 rounded-xl border border-[#EDE9FE] bg-[#EDE9FE]/50 p-3 text-xs">
                   <div className="flex items-center justify-between">
                     <span className="font-semibold text-slate-900">{selectedLoan.customer_name}</span>
                     <span className="font-mono text-[11px] text-slate-500">{selectedLoan.customer_code}</span>
                   </div>
                   <p className="text-[11px] text-slate-500">{selectedLoan.customer_mobile || 'No mobile'}</p>
-                  <div className="mt-2 grid grid-cols-3 gap-2 border-t border-indigo-100 pt-2 text-[11px]">
+                  <div className="mt-2 grid grid-cols-3 gap-2 border-t border-[#EDE9FE] pt-2 text-[11px]">
                     <div>
                       <p className="text-slate-400">Distributed</p>
                       <p className="font-bold text-slate-800 tabular-nums">{money(selectedLoan.principal_amount)}</p>
@@ -240,7 +287,17 @@ export default function CollectionsPage() {
                         type="date"
                         required
                         value={form.collection_date}
-                        onChange={(e) => setForm((f) => ({ ...f, collection_date: e.target.value }))}
+                        onChange={(e) => {
+                          const nextDate = e.target.value;
+                          setForm((f) => {
+                            if (selectedLoan && Number(selectedLoan.daily_interest_amount || 0) > 0) {
+                              const loanCols = recent.filter((c) => c.finance_document_id === selectedLoan.id);
+                              const unpaid = getUnpaidInterestForDate(selectedLoan, loanCols, nextDate);
+                              return { ...f, collection_date: nextDate, profit_collected: String(unpaid) };
+                            }
+                            return { ...f, collection_date: nextDate };
+                          });
+                        }}
                         className="mt-1 w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs"
                       />
                     </div>
@@ -323,7 +380,7 @@ export default function CollectionsPage() {
               type="submit"
               form="collect-form"
               disabled={submitting}
-              className="mt-3 w-full rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-indigo-700 disabled:opacity-50 transition-colors"
+              className="mt-3 w-full rounded-lg bg-gradient-to-r from-[#6D28D9] to-[#7C3AED] px-4 py-2 text-xs font-semibold text-white shadow-sm hover:from-[#5B21B6] hover:to-[#6D28D9] disabled:opacity-50 transition-colors"
             >
               {submitting ? 'Recording…' : 'Collect & Print Receipt'}
             </button>
@@ -331,7 +388,7 @@ export default function CollectionsPage() {
         </section>
 
         {/* RIGHT: Search + Scrollable Table Only + Pagination */}
-        <section className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-card">
+        <section className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border border-[#EDE9FE] bg-white shadow-card">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-4 py-3 shrink-0">
             <form onSubmit={handleSearch} className="flex flex-1 min-w-[240px] max-w-lg gap-2">
               <input
@@ -346,26 +403,35 @@ export default function CollectionsPage() {
               />
               <button
                 type="submit"
-                className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700"
+                className="rounded-lg bg-gradient-to-r from-[#6D28D9] to-[#7C3AED] px-3 py-1.5 text-xs font-semibold text-white hover:from-[#5B21B6] hover:to-[#6D28D9]"
               >
-                Search
+                {t('search')}
               </button>
+              {query !== '' && (
+                <button
+                  type="button"
+                  onClick={handleClearSearch}
+                  className="rounded-lg border border-[#EDE9FE] bg-white px-2.5 py-1.5 text-xs font-medium text-[#64748B] hover:bg-gradient-to-br from-[#F5F3FF] via-[#F8FAFC] to-[#EEF2FF]"
+                >
+                  {t('clear')}
+                </button>
+              )}
             </form>
 
-            <div className="flex rounded-lg bg-slate-100 p-0.5 text-xs">
+            <div className="flex rounded-lg bg-gradient-to-br from-[#F5F3FF] via-[#F8FAFC] to-[#EEF2FF] p-0.5 text-xs">
               <button
                 type="button"
                 onClick={() => { setTab('loans'); setPage(1); }}
-                className={`rounded-md px-3 py-1 font-medium transition-colors ${tab === 'loans' ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-600'}`}
+                className={`rounded-md px-3 py-1 font-medium transition-colors ${tab === 'loans' ? 'bg-white text-[#6D28D9] shadow-sm' : 'text-[#64748B]'}`}
               >
-                Loans ({filteredLoans.length})
+                {t('loans')} ({filteredLoans.length})
               </button>
               <button
                 type="button"
                 onClick={() => { setTab('recent'); setPage(1); }}
-                className={`rounded-md px-3 py-1 font-medium transition-colors ${tab === 'recent' ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-600'}`}
+                className={`rounded-md px-3 py-1 font-medium transition-colors ${tab === 'recent' ? 'bg-white text-[#6D28D9] shadow-sm' : 'text-[#64748B]'}`}
               >
-                Recent Receipts ({filteredRecent.length})
+                {t('recentReceipts')} ({filteredRecent.length})
               </button>
             </div>
           </div>
@@ -375,7 +441,7 @@ export default function CollectionsPage() {
               <p className="p-6 text-xs text-slate-400">Loading…</p>
             ) : tab === 'loans' ? (
               <table className="w-full text-left text-xs">
-                <thead className="sticky top-0 z-10 border-b border-slate-200 bg-slate-50/95 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                <thead className="sticky top-0 z-10 border-b border-[#EDE9FE] bg-[#F5F3FF] text-[11px] font-bold uppercase tracking-wider text-[#1E1B4B]">
                   <tr>
                     <th className="px-3 py-2.5">Loan No</th>
                     <th className="px-3 py-2.5">Customer</th>
@@ -393,8 +459,8 @@ export default function CollectionsPage() {
                     const collected = Number(l.principal_collected || 0) + Number(l.profit_collected || 0);
                     const isSelected = selectedLoan?.id === l.id;
                     return (
-                      <tr key={l.id} className={`hover:bg-indigo-50/40 transition-colors ${isSelected ? 'bg-indigo-50/70' : ''}`}>
-                        <td className="px-3 py-2.5 font-mono font-semibold text-indigo-700">{l.document_number}</td>
+                      <tr key={l.id} className={`transition-colors hover:bg-[#EDE9FE]/50 ${isSelected ? 'bg-[#EDE9FE]/70' : ''}`}>
+                        <td className="px-3 py-2.5 font-mono font-semibold text-[#6D28D9]">{l.document_number}</td>
                         <td className="px-3 py-2.5">
                           <div className="font-semibold text-slate-800">{l.customer_name}</div>
                           <div className="text-[10px] font-mono text-slate-400">{l.customer_code}</div>
@@ -408,25 +474,25 @@ export default function CollectionsPage() {
                           <div className="flex items-center justify-end gap-1">
                             <Link
                               to={`/collections/${l.id}`}
-                              title="Open Loan Collection Schedule"
-                              className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-indigo-700"
+                              title={t('schedule')}
+                              className="inline-flex items-center gap-1 rounded-lg bg-gradient-to-r from-[#6D28D9] to-[#7C3AED] px-2.5 py-1 text-[11px] font-semibold text-white hover:from-[#5B21B6] hover:to-[#6D28D9]"
                             >
                               <CashIcon className="h-3.5 w-3.5" />
-                              Schedule
+                              {t('schedule')}
                             </Link>
                             <button
                               type="button"
                               onClick={() => selectForCollect(l)}
-                              title="Quick Collect"
-                              className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700"
+                              title={t('collect')}
+                              className="inline-flex items-center gap-1 rounded-lg bg-[#059669] px-2 py-1 text-[11px] font-semibold text-white hover:bg-[#138A59]"
                             >
                               <CashIcon className="h-3.5 w-3.5" />
-                              Collect
+                              {t('collect')}
                             </button>
                             <Link
                               to={`/finance/${l.id}`}
-                              title="View Loan Details"
-                              className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:bg-slate-100 hover:text-indigo-700"
+                              title={t('view')}
+                              className="rounded-lg border border-[#EDE9FE] p-1.5 text-[#64748B] hover:bg-[#EDE9FE] hover:text-[#6D28D9]"
                             >
                               <EyeIcon className="h-3.5 w-3.5" />
                             </Link>
@@ -444,7 +510,7 @@ export default function CollectionsPage() {
               </table>
             ) : (
               <table className="w-full text-left text-xs">
-                <thead className="sticky top-0 z-10 border-b border-slate-200 bg-slate-50/95 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                <thead className="sticky top-0 z-10 border-b border-[#EDE9FE] bg-[#F5F3FF] text-[11px] font-bold uppercase tracking-wider text-[#1E1B4B]">
                   <tr>
                     <th className="px-3 py-2.5">Date</th>
                     <th className="px-3 py-2.5">Loan No</th>
@@ -457,9 +523,9 @@ export default function CollectionsPage() {
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {paged.pageItems.map((c) => (
-                    <tr key={c.id} className="hover:bg-indigo-50/40 transition-colors">
+                    <tr key={c.id} className="hover:bg-[#EDE9FE]/40 transition-colors">
                       <td className="px-3 py-2.5 text-slate-600">{c.collection_date}</td>
-                      <td className="px-3 py-2.5 font-mono font-semibold text-indigo-700">{c.document_number ?? '—'}</td>
+                      <td className="px-3 py-2.5 font-mono font-semibold text-[#6D28D9]">{c.document_number ?? '—'}</td>
                       <td className="px-3 py-2.5 font-medium text-slate-800">{c.customer_name ?? '—'}</td>
                       <td className="px-3 py-2.5 text-right tabular-nums text-emerald-700">{money(c.principal_collected)}</td>
                       <td className="px-3 py-2.5 text-right tabular-nums text-slate-700">{money(c.profit_collected)}</td>
@@ -469,7 +535,7 @@ export default function CollectionsPage() {
                           type="button"
                           onClick={() => printRecentCollection(c)}
                           title="Print Receipt"
-                          className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:bg-indigo-50 hover:text-indigo-700"
+                          className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:bg-[#EDE9FE] hover:text-[#6D28D9]"
                         >
                           <PrinterIcon className="h-3.5 w-3.5" />
                         </button>
@@ -495,6 +561,7 @@ export default function CollectionsPage() {
           />
         </section>
       </main>
+      </div>
 
       <ReceiptModal receipt={receipt} onClose={() => setReceipt(null)} />
     </div>

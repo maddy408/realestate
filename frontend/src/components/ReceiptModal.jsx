@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { PrinterIcon } from './Icons';
 import { useReceiptSettingsStore } from '../store/useReceiptSettingsStore';
+import { useT } from '../support/i18n';
 
 const SIZE_CLASSES = {
   '58mm': 'max-w-[260px]',
@@ -10,6 +11,7 @@ const SIZE_CLASSES = {
 };
 
 export default function ReceiptModal({ receipt, onClose }) {
+  const t = useT();
   const settings = useReceiptSettingsStore();
 
   useEffect(() => {
@@ -36,7 +38,7 @@ export default function ReceiptModal({ receipt, onClose }) {
                 <h2 className="text-sm font-bold text-slate-900">{settings.companyName}</h2>
                 {settings.companyAddress && <p className="text-[11px] text-slate-500">{settings.companyAddress}</p>}
                 {settings.companyPhone && <p className="text-[11px] text-slate-500">Ph: {settings.companyPhone}</p>}
-                <p className="mt-2 inline-block rounded-full bg-indigo-50 px-3 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-indigo-700 print:border print:border-slate-300">
+                <p className="mt-2 inline-block rounded-md bg-[#EDE9FE] px-3 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[#6D28D9] print:border print:border-[#EDE9FE]">
                   {receipt.title}{copies.length > 1 ? ` (Copy ${copyNum})` : ''}
                 </p>
               </div>
@@ -59,7 +61,7 @@ export default function ReceiptModal({ receipt, onClose }) {
               {receipt.total && (
                 <div className="mt-3 flex items-center justify-between rounded-xl bg-slate-50 px-3 py-2 border border-slate-200">
                   <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600">{receipt.totalLabel ?? 'Total Amount'}</span>
-                  <span className="text-sm font-bold text-indigo-700 tabular-nums">{receipt.total}</span>
+                  <span className="text-sm font-bold tabular-nums text-[#6D28D9]">{receipt.total}</span>
                 </div>
               )}
 
@@ -80,17 +82,17 @@ export default function ReceiptModal({ receipt, onClose }) {
             <button
               type="button"
               onClick={onClose}
-              className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100"
+              className="rounded-lg border border-[#EDE9FE] px-3 py-1.5 text-xs font-medium text-[#64748B] hover:bg-gradient-to-br from-[#F5F3FF] via-[#F8FAFC] to-[#EEF2FF]"
             >
-              Close
+              {t('close')}
             </button>
             <button
               type="button"
               onClick={() => window.print()}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-indigo-700"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-[#6D28D9] to-[#7C3AED] px-4 py-1.5 text-xs font-semibold text-white shadow-sm hover:from-[#5B21B6] hover:to-[#6D28D9]"
             >
               <PrinterIcon className="h-3.5 w-3.5" />
-              Print
+              {t('print')}
             </button>
           </div>
         </div>

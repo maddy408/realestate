@@ -136,7 +136,10 @@ final class LandService
 
     public function delete(string $id): void
     {
-        $this->findByIdOrFail($id);
+        $land = $this->findByIdOrFail($id);
+        if ($land['status'] === 'sold' || $this->lands->hasDependencies($id)) {
+            throw new BusinessException('Cannot delete this land because it has linked sales, buyers, sellers, or rate offers.', 409);
+        }
         $this->lands->softDelete($id, gmdate('Y-m-d\TH:i:s\Z'));
     }
 

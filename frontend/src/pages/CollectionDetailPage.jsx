@@ -6,54 +6,23 @@ import ReceiptModal from '../components/ReceiptModal';
 import { banksApi } from '../api/banksApi';
 import { apiErrorMessage } from '../api/client';
 import { collectionsApi, financeApi } from '../api/financeApi';
+import { buildLoanSchedule } from '../support/loanSchedule';
+import { useT } from '../support/i18n';
 
 function money(v) {
   return `₹${Number(v || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`;
 }
 
-function buildSchedule(doc, collections) {
-  const totalPayable = Number(doc.principal_amount || 0) + Number(doc.profit_amount || 0);
-  const totalPaid = collections.reduce((s, c) => s + Number(c.principal_collected || 0) + Number(c.profit_collected || 0), 0);
-  const count = 10;
-  const perDue = totalPayable / count;
-  const start = new Date(doc.start_date || new Date().toISOString().slice(0, 10));
-  const end = doc.due_date ? new Date(doc.due_date) : new Date(start.getTime() + 30 * 86400000);
-  const stepMs = Math.max(86400000, Math.round((end - start) / count));
-  const todayStr = new Date().toISOString().slice(0, 10);
-
-  let remainingPaid = totalPaid;
-  const rows = [];
-  for (let i = 0; i < count; i++) {
-    const d = new Date(start.getTime() + stepMs * (i + 1));
-    const dueDate = d.toISOString().slice(0, 10);
-    const paidForThis = Math.min(perDue, Math.max(0, remainingPaid));
-    remainingPaid = Math.max(0, remainingPaid - paidForThis);
-    const balance = Math.max(0, perDue - paidForThis);
-    let status = 'PENDING';
-    if (balance <= 0.01) status = 'COMPLETED';
-    else if (paidForThis > 0) status = 'PARTIAL';
-    else if (dueDate < todayStr) status = 'OVERDUE';
-
-    rows.push({
-      no: i + 1,
-      dueDate,
-      installment: perDue,
-      paid: paidForThis,
-      balance,
-      status,
-    });
-  }
-  return rows;
-}
-
 const STATUS_BADGE = {
-  COMPLETED: 'bg-emerald-100 text-emerald-700',
-  PARTIAL: 'bg-amber-100 text-amber-700',
-  OVERDUE: 'bg-rose-100 text-rose-700',
-  PENDING: 'bg-slate-100 text-slate-600',
+  PAID: 'bg-[#059669]/10 text-[#059669]',
+  COMPLETED: 'bg-[#059669]/10 text-[#059669]',
+  PARTIAL: 'bg-[#E9A23B]/15 text-[#B7791F]',
+  OVERDUE: 'bg-[#E11D48]/10 text-[#E11D48]',
+  PENDING: 'bg-slate-100 text-[#64748B]',
 };
 
 export default function CollectionDetailPage() {
+  const t = useT();
   const { id } = useParams();
   const [doc, setDoc] = useState(null);
   const [collections, setCollections] = useState([]);
@@ -77,7 +46,7 @@ export default function CollectionDetailPage() {
 
   function load() {
     setLoading(true);
-    Promise.all([financeApi.get(id), collectionsApi.listForFinance(id), banksApi.list()])
+    Promise.all([financeApi.get(id), collectionsApi.listForFinance(id), banksApi.listActive()])
       .then(([d, cols, bks]) => {
         setDoc(d);
         setCollections(cols);
@@ -89,11 +58,23 @@ export default function CollectionDetailPage() {
 
   useEffect(load, [id]);
 
-  const schedule = useMemo(() => (doc ? buildSchedule(doc, collections) : []), [doc, collections]);
+  const schedule = useMemo(() => (doc ? buildLoanSchedule(doc, collections) : []), [doc, collections]);
   const totalPaid = collections.reduce((s, c) => s + Number(c.principal_collected || 0) + Number(c.profit_collected || 0), 0);
 
   function openCollectModal(dueRow) {
     setCollectDue(dueRow);
+    if (dueRow.isInterestSchedule) {
+      const profitRemaining = Math.max(0, Number(doc.profit_amount || 0) - Number(doc.profit_collected || 0));
+      const dueInterest = Math.min(profitRemaining, Number(dueRow.balance || 0));
+      setForm((f) => ({
+        ...f,
+        principal_collected: '0',
+        profit_collected: String(Number(dueInterest.toFixed(2))),
+        narration: `Due #${dueRow.no} (${dueRow.dueDate}) daily interest`,
+      }));
+      return;
+    }
+
     setForm((f) => ({
       ...f,
       principal_collected: String(Math.round(dueRow.balance)),
@@ -175,7 +156,7 @@ export default function CollectionDetailPage() {
   }
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden bg-[#f4f6fb]">
+    <div className="flex min-h-screen flex-col bg-gradient-to-br from-[#F5F3FF] via-[#F8FAFC] to-[#EEF2FF] lg:h-screen lg:overflow-hidden">
       <AppHeader />
 
       {loading ? (
@@ -185,11 +166,11 @@ export default function CollectionDetailPage() {
           {/* Top Bar */}
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white px-4 py-2.5 shadow-card shrink-0">
             <div className="flex items-center gap-3">
-              <Link to="/collections" className="rounded-lg border border-slate-200 px-3 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50">
-                &larr; Collection Workload
+              <Link to="/collections" className="rounded-lg border border-[#EDE9FE] px-3 py-1 text-xs font-medium text-[#64748B] hover:bg-gradient-to-br from-[#F5F3FF] via-[#F8FAFC] to-[#EEF2FF]">
+                &larr; {t('back')}
               </Link>
-              <h1 className="text-sm font-bold text-slate-900">Collect &mdash; {doc.document_number}</h1>
-              <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${doc.status === 'closed' ? 'bg-slate-200 text-slate-700' : 'bg-emerald-100 text-emerald-700'}`}>
+              <h1 className="text-sm font-bold text-[#1E1B4B]">{t('collect')} &mdash; {doc.document_number}</h1>
+              <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${doc.status === 'closed' ? 'bg-slate-200 text-slate-700' : 'bg-[#059669]/10 text-[#059669]'}`}>
                 {doc.status || 'ACTIVE'}
               </span>
             </div>
@@ -197,18 +178,18 @@ export default function CollectionDetailPage() {
               <button
                 type="button"
                 onClick={() => window.print()}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#EDE9FE] px-3 py-1.5 text-xs font-medium text-[#1E1B4B] hover:bg-gradient-to-br from-[#F5F3FF] via-[#F8FAFC] to-[#EEF2FF]"
               >
                 <PrinterIcon className="h-3.5 w-3.5" />
-                Print Statement
+                {t('print')}
               </button>
               {doc.status !== 'closed' && (
                 <button
                   type="button"
                   onClick={() => setShowCloseModal(true)}
-                  className="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-700"
+                  className="rounded-lg bg-[#E11D48] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#B93838]"
                 >
-                  Close Loan
+                  {t('closeLoan')}
                 </button>
               )}
             </div>
@@ -230,7 +211,7 @@ export default function CollectionDetailPage() {
               </div>
 
               <dl className="mt-3 space-y-2 text-xs">
-                <div className="flex justify-between"><dt className="text-slate-400">Loan No</dt><dd className="font-mono font-semibold text-indigo-700">{doc.document_number}</dd></div>
+                <div className="flex justify-between"><dt className="text-[#64748B]">{t('loanNo')}</dt><dd className="font-mono font-semibold text-[#6D28D9]">{doc.document_number}</dd></div>
                 <div className="flex justify-between"><dt className="text-slate-400">Principal</dt><dd className="font-semibold tabular-nums">{money(doc.principal_amount)}</dd></div>
                 <div className="flex justify-between"><dt className="text-slate-400">Profit</dt><dd className="font-semibold tabular-nums">{money(doc.profit_amount)}</dd></div>
                 <div className="flex justify-between"><dt className="text-slate-400">Total Paid</dt><dd className="font-bold text-emerald-700 tabular-nums">{money(totalPaid)}</dd></div>
@@ -250,7 +231,7 @@ export default function CollectionDetailPage() {
                         type="button"
                         onClick={() => printPaymentReceipt(c)}
                         title="Print Receipt"
-                        className="rounded border border-slate-200 bg-white p-1 text-slate-600 hover:text-indigo-700"
+                        className="rounded border-[#EDE9FE] bg-white p-1 text-[#64748B] hover:text-[#6D28D9]"
                       >
                         <PrinterIcon className="h-3.5 w-3.5" />
                       </button>
@@ -267,7 +248,7 @@ export default function CollectionDetailPage() {
               </div>
               <div className="flex-1 overflow-auto">
                 <table className="w-full text-left text-xs">
-                  <thead className="sticky top-0 z-10 border-b border-slate-200 bg-slate-50/95 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                  <thead className="sticky top-0 z-10 border-b border-[#EDE9FE] bg-[#F5F3FF] text-[11px] font-bold uppercase tracking-wider text-[#1E1B4B]">
                     <tr>
                       <th className="px-4 py-2.5">#</th>
                       <th className="px-4 py-2.5">Due Date</th>
@@ -280,7 +261,7 @@ export default function CollectionDetailPage() {
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {schedule.map((row) => (
-                      <tr key={row.no} className="hover:bg-indigo-50/40">
+                      <tr key={row.no} className="hover:bg-[#EDE9FE]/40">
                         <td className="px-4 py-2.5 font-mono font-semibold text-slate-700">#{row.no}</td>
                         <td className="px-4 py-2.5 text-slate-600">{row.dueDate}</td>
                         <td className="px-4 py-2.5 text-right font-semibold tabular-nums text-slate-900">{money(row.installment)}</td>
@@ -294,10 +275,10 @@ export default function CollectionDetailPage() {
                             <button
                               type="button"
                               onClick={() => openCollectModal(row)}
-                              className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-indigo-700"
+                              className="inline-flex items-center gap-1 rounded-lg bg-gradient-to-r from-[#6D28D9] to-[#7C3AED] px-2.5 py-1 text-[11px] font-semibold text-white hover:from-[#5B21B6] hover:to-[#6D28D9]"
                             >
                               <CashIcon className="h-3.5 w-3.5" />
-                              Collect
+                              {t('collect')}
                             </button>
                           )}
                         </td>
@@ -329,7 +310,7 @@ export default function CollectionDetailPage() {
                       <span>{c.collection_date} &middot; {c.payment_method}</span>
                       <div className="flex items-center gap-2">
                         <span className="font-semibold text-emerald-700 tabular-nums">{money(Number(c.principal_collected || 0) + Number(c.profit_collected || 0))}</span>
-                        <button type="button" onClick={() => printPaymentReceipt(c)} className="text-indigo-600 hover:text-indigo-800" title="Print Receipt">
+                        <button type="button" onClick={() => printPaymentReceipt(c)} className="text-[#6D28D9] hover:underline" title={t('print')}>
                           <PrinterIcon className="h-3.5 w-3.5" />
                         </button>
                       </div>
@@ -378,8 +359,8 @@ export default function CollectionDetailPage() {
 
             <div className="mt-4 flex justify-end gap-2">
               <button type="button" onClick={() => setCollectDue(null)} className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600">Cancel</button>
-              <button type="submit" disabled={submitting} className="rounded-lg bg-indigo-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50">
-                {submitting ? 'Saving…' : 'Collect & Print Receipt'}
+              <button type="submit" disabled={submitting} className="rounded-lg bg-gradient-to-r from-[#6D28D9] to-[#7C3AED] px-4 py-1.5 text-xs font-semibold text-white hover:from-[#5B21B6] hover:to-[#6D28D9] disabled:opacity-50">
+                {submitting ? t('saving') : `${t('collect')} & ${t('print')}`}
               </button>
             </div>
           </form>

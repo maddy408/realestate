@@ -71,6 +71,12 @@ final class LandSaleRepository
         $stmt->execute($payment + ['id' => Uuid::v4(), 'created_at' => gmdate('Y-m-d\TH:i:s\Z')]);
     }
 
+    public function markCompleted(string $id, string $updatedAt): void
+    {
+        $this->pdo->prepare("UPDATE land_sales SET balance_amount = 0, status = 'completed', updated_at = :updated_at WHERE id = :id")
+            ->execute(['id' => $id, 'updated_at' => $updatedAt]);
+    }
+
     /** @return list<array<string,mixed>> */
     public function listPayments(string $landSaleId): array
     {

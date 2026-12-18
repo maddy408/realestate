@@ -77,16 +77,31 @@ final class DashboardService
     }
 
     /** @return array<string,mixed> */
-    public function summary(): array
+    public function summary(?string $from = null, ?string $to = null): array
     {
         $pdo = $this->connection->pdo();
+        $from = $this->normalizeDate($from);
+        $to = $this->normalizeDate($to);
 
-        $totalPrincipal = $this->sum($pdo, 'SELECT COALESCE(SUM(principal_amount), 0) FROM finance_documents WHERE deleted_at IS NULL');
-        $totalProfitBilled = $this->sum($pdo, 'SELECT COALESCE(SUM(profit_amount), 0) FROM finance_documents WHERE deleted_at IS NULL');
-        $principalCollected = $this->sum($pdo, 'SELECT COALESCE(SUM(principal_collected), 0) FROM collections WHERE deleted_at IS NULL');
-        $profitCollected = $this->sum($pdo, 'SELECT COALESCE(SUM(profit_collected), 0) FROM collections WHERE deleted_at IS NULL');
-        $principalOutstanding = $totalPrincipal - $principalCollected;
-        $profitOutstanding = $totalProfitBilled - $profitCollected;
+        // Overall portfolio balances (always independent of selected date range)
+        $totalCustomers = (int) $pdo->query('SELECT COUNT(*) FROM customers WHERE deleted_at IS NULL')->fetchColumn();
+        $overallPrincipal = $this->sum($pdo, 'SELECT COALESCE(SUM(principal_amount), 0) FROM finance_documents WHERE deleted_at IS NULL');
+        $overallProfitBilled = $this->sum($pdo, 'SELECT COALESCE(SUM(profit_amount), 0) FROM finance_documents WHERE deleted_at IS NULL');
+        $overallPrincipalCollected = $this->sum($pdo, 'SELECT COALESCE(SUM(principal_collected), 0) FROM collections WHERE deleted_at IS NULL');
+        $overallProfitCollected = $this->sum($pdo, 'SELECT COALESCE(SUM(profit_collected), 0) FROM collections WHERE deleted_at IS NULL');
+        $principalOutstanding = $overallPrincipal - $overallPrincipalCollected;
+        $profitOutstanding = $overallProfitBilled - $overallProfitCollected;
+
+        // Period-based activity metrics (scoped to $from..$to when provided; identical to overall on All Time)
+        [$finWhere, $finParams] = $this->dateFilter('start_date', $from, $to, 'fin');
+        [$colWhere, $colParams] = $this->dateFilter('collection_date', $from, $to, 'col');
+        [$incWhere, $incParams] = $this->dateFilter('entry_date', $from, $to, 'inc');
+        [$expWhere, $expParams] = $this->dateFilter('entry_date', $from, $to, 'exp');
+
+        $totalPrincipal = $this->sum($pdo, "SELECT COALESCE(SUM(principal_amount), 0) FROM finance_documents WHERE deleted_at IS NULL{$finWhere}", $finParams);
+        $totalProfitBilled = $this->sum($pdo, "SELECT COALESCE(SUM(profit_amount), 0) FROM finance_documents WHERE deleted_at IS NULL{$finWhere}", $finParams);
+        $principalCollected = $this->sum($pdo, "SELECT COALESCE(SUM(principal_collected), 0) FROM collections WHERE deleted_at IS NULL{$colWhere}", $colParams);
+        $profitCollected = $this->sum($pdo, "SELECT COALESCE(SUM(profit_collected), 0) FROM collections WHERE deleted_at IS NULL{$colWhere}", $colParams);
         $totalCollection = $principalCollected + $profitCollected;
 
         $today = gmdate('Y-m-d');
@@ -99,8 +114,8 @@ final class DashboardService
         $cashInHand = $this->sum($pdo, "SELECT COALESCE(SUM(CASE WHEN transaction_type = 'receipt' THEN amount ELSE -amount END), 0) FROM cash_transactions");
         $bankRows = $pdo->query("SELECT account_name, current_balance FROM bank_accounts WHERE status = 'active' ORDER BY account_name ASC")->fetchAll();
 
-        $totalIncome = $this->sum($pdo, 'SELECT COALESCE(SUM(amount), 0) FROM income_entries WHERE deleted_at IS NULL');
-        $totalExpense = $this->sum($pdo, 'SELECT COALESCE(SUM(amount), 0) FROM expense_entries WHERE deleted_at IS NULL');
+        $totalIncome = $this->sum($pdo, "SELECT COALESCE(SUM(amount), 0) FROM income_entries WHERE deleted_at IS NULL{$incWhere}", $incParams);
+        $totalExpense = $this->sum($pdo, "SELECT COALESCE(SUM(amount), 0) FROM expense_entries WHERE deleted_at IS NULL{$expWhere}", $expParams);
         $totalReceived = $totalCollection + $totalIncome;
 
         $pendingCollection = $this->pendingCollection($pdo, $today);
@@ -109,6 +124,7 @@ final class DashboardService
         $soldLands = (int) $pdo->query("SELECT COUNT(*) FROM lands WHERE deleted_at IS NULL AND status = 'sold'")->fetchColumn();
 
         return [
+            'total_customers' => $totalCustomers,
             // Phase 4 primary cards.
             'total_received' => Money::toDecimalString($totalReceived),
             'total_distributed' => Money::toDecimalString($totalPrincipal),
@@ -136,9 +152,9 @@ final class DashboardService
             'available_lands' => $availableLands,
             'sold_lands' => $soldLands,
             'charts' => [
-                'daily_collection' => $this->dailyCollectionSeries($pdo, 14),
-                'monthly_collection' => $this->monthlyCollectionSeries($pdo, 12),
-                'income_vs_expense' => $this->incomeVsExpenseSeries($pdo, 6),
+                'daily_collection' => $this->dailyCollectionSeries($pdo, 14, $from, $to),
+                'monthly_collection' => $this->monthlyCollectionSeries($pdo, 12, $from, $to),
+                'income_vs_expense' => $this->incomeVsExpenseSeries($pdo, 6, $from, $to),
                 'profit_summary' => [
                     ['label' => 'Collected', 'value' => Money::toDecimalString($profitCollected)],
                     ['label' => 'Outstanding', 'value' => Money::toDecimalString($profitOutstanding)],
@@ -182,19 +198,44 @@ final class DashboardService
     }
 
     /** @return list<array{label:string,value:string}> */
-    private function dailyCollectionSeries(PDO $pdo, int $days): array
+    private function dailyCollectionSeries(PDO $pdo, int $days, ?string $from = null, ?string $to = null): array
     {
-        $from = gmdate('Y-m-d', strtotime("-{$days} days"));
-        $stmt = $pdo->prepare('SELECT collection_date, SUM(principal_collected + profit_collected) AS total FROM collections WHERE deleted_at IS NULL AND collection_date >= :from GROUP BY collection_date');
-        $stmt->execute(['from' => $from]);
+        if ($from === null && $to === null) {
+            $rangeStart = gmdate('Y-m-d', strtotime("-{$days} days"));
+            $stmt = $pdo->prepare('SELECT collection_date, SUM(principal_collected + profit_collected) AS total FROM collections WHERE deleted_at IS NULL AND collection_date >= :from GROUP BY collection_date');
+            $stmt->execute(['from' => $rangeStart]);
+            $byDate = [];
+            foreach ($stmt->fetchAll() as $row) {
+                $byDate[$row['collection_date']] = (int) $row['total'];
+            }
+
+            $series = [];
+            for ($i = $days - 1; $i >= 0; $i--) {
+                $date = gmdate('Y-m-d', strtotime("-{$i} days"));
+                $series[] = ['label' => $date, 'value' => Money::toDecimalString($byDate[$date] ?? 0)];
+            }
+
+            return $series;
+        }
+
+        $effectiveTo = $to ?? gmdate('Y-m-d');
+        $effectiveFrom = $from ?? gmdate('Y-m-d', strtotime($effectiveTo . " -{$days} days"));
+        $stmt = $pdo->prepare('SELECT collection_date, SUM(principal_collected + profit_collected) AS total FROM collections WHERE deleted_at IS NULL AND collection_date >= :from AND collection_date <= :to GROUP BY collection_date ORDER BY collection_date ASC');
+        $stmt->execute(['from' => $effectiveFrom, 'to' => $effectiveTo]);
         $byDate = [];
         foreach ($stmt->fetchAll() as $row) {
             $byDate[$row['collection_date']] = (int) $row['total'];
         }
 
+        $startTs = strtotime($effectiveFrom);
+        $endTs = strtotime($effectiveTo);
+        if ($startTs === false || $endTs === false || $startTs > $endTs) {
+            return [];
+        }
+
         $series = [];
-        for ($i = $days - 1; $i >= 0; $i--) {
-            $date = gmdate('Y-m-d', strtotime("-{$i} days"));
+        for ($ts = $startTs; $ts <= $endTs && count($series) < 62; $ts = strtotime('+1 day', $ts)) {
+            $date = gmdate('Y-m-d', $ts);
             $series[] = ['label' => $date, 'value' => Money::toDecimalString($byDate[$date] ?? 0)];
         }
 
@@ -202,11 +243,31 @@ final class DashboardService
     }
 
     /** @return list<array{label:string,value:string}> */
-    private function monthlyCollectionSeries(PDO $pdo, int $months): array
+    private function monthlyCollectionSeries(PDO $pdo, int $months, ?string $from = null, ?string $to = null): array
     {
-        $from = gmdate('Y-m-01', strtotime(($months - 1) . ' months ago'));
-        $stmt = $pdo->prepare('SELECT collection_date, principal_collected, profit_collected FROM collections WHERE deleted_at IS NULL AND collection_date >= :from');
-        $stmt->execute(['from' => $from]);
+        if ($from === null && $to === null) {
+            $rangeStart = gmdate('Y-m-01', strtotime(($months - 1) . ' months ago'));
+            $stmt = $pdo->prepare('SELECT collection_date, principal_collected, profit_collected FROM collections WHERE deleted_at IS NULL AND collection_date >= :from');
+            $stmt->execute(['from' => $rangeStart]);
+
+            $byMonth = [];
+            foreach ($stmt->fetchAll() as $row) {
+                $month = substr((string) $row['collection_date'], 0, 7);
+                $byMonth[$month] = ($byMonth[$month] ?? 0) + (int) $row['principal_collected'] + (int) $row['profit_collected'];
+            }
+
+            $series = [];
+            for ($i = $months - 1; $i >= 0; $i--) {
+                $month = gmdate('Y-m', strtotime("{$i} months ago"));
+                $series[] = ['label' => $month, 'value' => Money::toDecimalString($byMonth[$month] ?? 0)];
+            }
+
+            return $series;
+        }
+
+        [$colWhere, $colParams] = $this->dateFilter('collection_date', $from, $to, 'mcol');
+        $stmt = $pdo->prepare("SELECT collection_date, principal_collected, profit_collected FROM collections WHERE deleted_at IS NULL{$colWhere}");
+        $stmt->execute($colParams);
 
         $byMonth = [];
         foreach ($stmt->fetchAll() as $row) {
@@ -214,34 +275,40 @@ final class DashboardService
             $byMonth[$month] = ($byMonth[$month] ?? 0) + (int) $row['principal_collected'] + (int) $row['profit_collected'];
         }
 
-        $series = [];
-        for ($i = $months - 1; $i >= 0; $i--) {
-            $month = gmdate('Y-m', strtotime("{$i} months ago"));
-            $series[] = ['label' => $month, 'value' => Money::toDecimalString($byMonth[$month] ?? 0)];
-        }
-
-        return $series;
+        return $this->buildMonthSeries($byMonth, $from, $to, $months);
     }
 
     /** @return list<array{label:string,income:string,expense:string}> */
-    private function incomeVsExpenseSeries(PDO $pdo, int $months): array
+    private function incomeVsExpenseSeries(PDO $pdo, int $months, ?string $from = null, ?string $to = null): array
     {
-        $from = gmdate('Y-m-01', strtotime(($months - 1) . ' months ago'));
+        if ($from === null && $to === null) {
+            $rangeStart = gmdate('Y-m-01', strtotime(($months - 1) . ' months ago'));
 
-        $incomeByMonth = $this->monthlyTotals($pdo, 'income_entries', 'entry_date', 'amount', $from);
-        $expenseByMonth = $this->monthlyTotals($pdo, 'expense_entries', 'entry_date', 'amount', $from);
+            $incomeByMonth = $this->monthlyTotals($pdo, 'income_entries', 'entry_date', 'amount', $rangeStart);
+            $expenseByMonth = $this->monthlyTotals($pdo, 'expense_entries', 'entry_date', 'amount', $rangeStart);
 
-        $series = [];
-        for ($i = $months - 1; $i >= 0; $i--) {
-            $month = gmdate('Y-m', strtotime("{$i} months ago"));
-            $series[] = [
-                'label' => $month,
-                'income' => Money::toDecimalString($incomeByMonth[$month] ?? 0),
-                'expense' => Money::toDecimalString($expenseByMonth[$month] ?? 0),
-            ];
+            $series = [];
+            for ($i = $months - 1; $i >= 0; $i--) {
+                $month = gmdate('Y-m', strtotime("{$i} months ago"));
+                $series[] = [
+                    'label' => $month,
+                    'income' => Money::toDecimalString($incomeByMonth[$month] ?? 0),
+                    'expense' => Money::toDecimalString($expenseByMonth[$month] ?? 0),
+                ];
+            }
+
+            return $series;
         }
 
-        return $series;
+        $incomeByMonth = $this->monthlyTotalsFiltered($pdo, 'income_entries', 'entry_date', 'amount', $from, $to);
+        $expenseByMonth = $this->monthlyTotalsFiltered($pdo, 'expense_entries', 'entry_date', 'amount', $from, $to);
+        $monthLabels = $this->monthLabels($from, $to, $months);
+
+        return array_map(static fn (string $m) => [
+            'label' => $m,
+            'income' => Money::toDecimalString($incomeByMonth[$m] ?? 0),
+            'expense' => Money::toDecimalString($expenseByMonth[$m] ?? 0),
+        ], $monthLabels);
     }
 
     /** @return array<string,int> month (Y-m) => total minor units */
@@ -257,6 +324,82 @@ final class DashboardService
         }
 
         return $byMonth;
+    }
+
+    /** @return array<string,int> */
+    private function monthlyTotalsFiltered(PDO $pdo, string $table, string $dateColumn, string $amountColumn, ?string $from, ?string $to): array
+    {
+        [$where, $params] = $this->dateFilter($dateColumn, $from, $to, 'mt');
+        $stmt = $pdo->prepare("SELECT {$dateColumn} AS d, {$amountColumn} AS a FROM {$table} WHERE deleted_at IS NULL{$where}");
+        $stmt->execute($params);
+
+        $byMonth = [];
+        foreach ($stmt->fetchAll() as $row) {
+            $month = substr((string) $row['d'], 0, 7);
+            $byMonth[$month] = ($byMonth[$month] ?? 0) + (int) $row['a'];
+        }
+
+        return $byMonth;
+    }
+
+    /**
+     * @param array<string,int> $byMonth
+     * @return list<array{label:string,value:string}>
+     */
+    private function buildMonthSeries(array $byMonth, ?string $from, ?string $to, int $fallbackMonths): array
+    {
+        return array_map(
+            static fn (string $m) => ['label' => $m, 'value' => Money::toDecimalString($byMonth[$m] ?? 0)],
+            $this->monthLabels($from, $to, $fallbackMonths)
+        );
+    }
+
+    /** @return list<string> */
+    private function monthLabels(?string $from, ?string $to, int $fallbackMonths): array
+    {
+        $endMonth = substr($to ?? gmdate('Y-m-d'), 0, 7);
+        $startMonth = $from !== null
+            ? substr($from, 0, 7)
+            : gmdate('Y-m', strtotime($endMonth . '-01 ' . ($fallbackMonths - 1) . ' months ago'));
+
+        $startTs = strtotime($startMonth . '-01');
+        $endTs = strtotime($endMonth . '-01');
+        if ($startTs === false || $endTs === false || $startTs > $endTs) {
+            return [];
+        }
+
+        $labels = [];
+        for ($ts = $startTs; $ts <= $endTs && count($labels) < 24; $ts = strtotime('+1 month', $ts)) {
+            $labels[] = gmdate('Y-m', $ts);
+        }
+
+        return $labels;
+    }
+
+    private function normalizeDate(?string $value): ?string
+    {
+        if ($value === null || $value === '') {
+            return null;
+        }
+
+        return preg_match('/^\d{4}-\d{2}-\d{2}$/', $value) === 1 ? $value : null;
+    }
+
+    /** @return array{0:string,1:array<string,string>} */
+    private function dateFilter(string $column, ?string $from, ?string $to, string $prefix): array
+    {
+        $clauses = [];
+        $params = [];
+        if ($from !== null) {
+            $clauses[] = " AND {$column} >= :{$prefix}_from";
+            $params["{$prefix}_from"] = $from;
+        }
+        if ($to !== null) {
+            $clauses[] = " AND {$column} <= :{$prefix}_to";
+            $params["{$prefix}_to"] = $to;
+        }
+
+        return [implode('', $clauses), $params];
     }
 
     /** @param array<string,string> $params */

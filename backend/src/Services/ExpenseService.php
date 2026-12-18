@@ -46,8 +46,12 @@ final class ExpenseService
         ?string $narration,
         string $performedBy,
     ): array {
-        if ($this->categories->findById($categoryId) === null) {
+        $category = $this->categories->findById($categoryId);
+        if ($category === null) {
             throw new BusinessException('Expense category not found.', 404);
+        }
+        if (($category['status'] ?? 'active') !== 'active') {
+            throw new BusinessException('Selected expense category is inactive.', 422);
         }
 
         $amountMinor = Money::toMinorUnits($amount);
@@ -59,6 +63,9 @@ final class ExpenseService
         if ($isBankPayment) {
             if ($bankAccountId === null || ($bank = $this->banks->findById($bankAccountId)) === null) {
                 throw new BusinessException('A valid bank account is required for this payment method.', 422);
+            }
+            if (($bank['status'] ?? 'active') !== 'active') {
+                throw new BusinessException('Selected bank account is inactive.', 422);
             }
             if ($amountMinor > (int) $bank['current_balance']) {
                 throw new BusinessException('Insufficient bank balance for this expense.', 422);

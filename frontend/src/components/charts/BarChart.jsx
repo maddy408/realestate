@@ -10,7 +10,7 @@ function moneyShort(v) {
   return `₹${n.toFixed(0)}`;
 }
 
-export default function BarChart({ data, labelFormatter, height = 160, color = 'bg-indigo-500' }) {
+export default function BarChart({ data, labelFormatter, height = 160, color = 'bg-[#EDE9FE]0' }) {
   const max = Math.max(1, ...data.map((d) => Number(d.value)));
 
   return (

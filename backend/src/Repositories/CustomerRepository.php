@@ -64,6 +64,22 @@ final class CustomerRepository
         return (int) $stmt->fetchColumn() > 0;
     }
 
+    public function hasActiveLoans(string $customerId): bool
+    {
+        $stmt = $this->pdo->prepare("SELECT COUNT(*) FROM finance_documents WHERE customer_id = :id AND deleted_at IS NULL AND status != 'closed'");
+        $stmt->execute(['id' => $customerId]);
+
+        return (int) $stmt->fetchColumn() > 0;
+    }
+
+    public function hasCollections(string $customerId): bool
+    {
+        $stmt = $this->pdo->prepare('SELECT COUNT(*) FROM collections WHERE customer_id = :id AND deleted_at IS NULL');
+        $stmt->execute(['id' => $customerId]);
+
+        return (int) $stmt->fetchColumn() > 0;
+    }
+
     /** @return array<string,mixed>|null */
     public function findById(string $id): ?array
     {

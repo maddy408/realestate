@@ -30,10 +30,10 @@ export default function SetupModeScreen() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-slate-900 via-slate-900 to-indigo-950 px-4 py-10">
+    <div className="flex min-h-screen items-center justify-center bg-[#4C1D95] px-4 py-10">
       <div className="w-full max-w-2xl">
         <div className="mb-8 text-center">
-          <span className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-500 to-violet-600 text-base font-bold text-white shadow-lg">
+          <span className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-r from-[#6D28D9] to-[#7C3AED] text-base font-bold text-white shadow-lg">
             RF
           </span>
           <h1 className="text-2xl font-bold tracking-tight text-white">Real Estate &amp; Finance Management</h1>
@@ -62,7 +62,7 @@ export default function SetupModeScreen() {
             />
             <button
               onClick={chooseOffline}
-              className="mt-4 w-full rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700 transition-colors"
+              className="mt-4 w-full rounded-lg bg-gradient-to-r from-[#6D28D9] to-[#7C3AED] px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:from-[#5B21B6] hover:to-[#6D28D9] transition-colors"
             >
               Use Offline Mode
             </button>

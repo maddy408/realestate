@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { useT } from '../support/i18n';
 
 export function usePagination(items, page, pageSize) {
   return useMemo(() => {
@@ -25,17 +26,18 @@ export default function Pagination({
   onPageSizeChange,
   pageSizes = [10, 25, 50],
 }) {
+  const t = useT();
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const safePage = Math.min(Math.max(1, page), totalPages);
   const start = total === 0 ? 0 : (safePage - 1) * pageSize + 1;
   const end = Math.min(safePage * pageSize, total);
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-slate-50/80 px-4 py-2 text-xs text-slate-600 shrink-0">
-      <div className="flex items-center gap-2">
+    <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-[#EDE9FE] bg-gradient-to-br from-[#F5F3FF] via-[#F8FAFC] to-[#EEF2FF] px-4 py-2 text-xs text-[#64748B]">
+      <div className="flex flex-wrap items-center gap-2">
         <span>
-          Showing <strong className="text-slate-800">{start}&ndash;{end}</strong> of{' '}
-          <strong className="text-slate-800">{total}</strong>
+          {t('showing')} <strong className="text-[#1E1B4B]">{start}&ndash;{end}</strong> {t('of')}{' '}
+          <strong className="text-[#1E1B4B]">{total}</strong>
         </span>
         {onPageSizeChange && (
           <select
@@ -44,52 +46,52 @@ export default function Pagination({
               onPageSizeChange(Number(e.target.value));
               onPageChange(1);
             }}
-            className="rounded border border-slate-200 bg-white px-1.5 py-0.5 text-xs"
+            className="rounded-md border border-[#EDE9FE] bg-white px-1.5 py-0.5 text-xs text-[#1E1B4B]"
           >
             {pageSizes.map((s) => (
               <option key={s} value={s}>
-                {s} / page
+                {s} / {t('page')}
               </option>
             ))}
           </select>
         )}
       </div>
 
-      <div className="flex items-center gap-1">
+      <div className="flex flex-wrap items-center gap-1">
         <button
           type="button"
           disabled={safePage <= 1}
           onClick={() => onPageChange(1)}
-          className="rounded border border-slate-200 bg-white px-2 py-1 font-medium text-slate-600 hover:bg-slate-100 disabled:opacity-40"
+          className="rounded-md border border-[#EDE9FE] bg-white px-2 py-1 font-medium text-[#1E1B4B] hover:bg-[#EDE9FE] disabled:opacity-40"
         >
-          First
+          {t('first')}
         </button>
         <button
           type="button"
           disabled={safePage <= 1}
           onClick={() => onPageChange(safePage - 1)}
-          className="rounded border border-slate-200 bg-white px-2 py-1 font-medium text-slate-600 hover:bg-slate-100 disabled:opacity-40"
+          className="rounded-md border border-[#EDE9FE] bg-white px-2 py-1 font-medium text-[#1E1B4B] hover:bg-[#EDE9FE] disabled:opacity-40"
         >
-          Prev
+          {t('prev')}
         </button>
-        <span className="px-2 font-medium text-slate-700">
-          Page {safePage} / {totalPages}
+        <span className="px-2 font-medium text-[#1E1B4B]">
+          {t('page')} {safePage} / {totalPages}
         </span>
         <button
           type="button"
           disabled={safePage >= totalPages}
           onClick={() => onPageChange(safePage + 1)}
-          className="rounded border border-slate-200 bg-white px-2 py-1 font-medium text-slate-600 hover:bg-slate-100 disabled:opacity-40"
+          className="rounded-md border border-[#EDE9FE] bg-white px-2 py-1 font-medium text-[#1E1B4B] hover:bg-[#EDE9FE] disabled:opacity-40"
         >
-          Next
+          {t('next')}
         </button>
         <button
           type="button"
           disabled={safePage >= totalPages}
           onClick={() => onPageChange(totalPages)}
-          className="rounded border border-slate-200 bg-white px-2 py-1 font-medium text-slate-600 hover:bg-slate-100 disabled:opacity-40"
+          className="rounded-md border border-[#EDE9FE] bg-white px-2 py-1 font-medium text-[#1E1B4B] hover:bg-[#EDE9FE] disabled:opacity-40"
         >
-          Last
+          {t('last')}
         </button>
       </div>
     </div>

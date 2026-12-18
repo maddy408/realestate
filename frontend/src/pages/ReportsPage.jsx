@@ -8,6 +8,7 @@ import { customersApi } from '../api/customersApi';
 import { reportsApi } from '../api/reportsApi';
 import { apiErrorMessage } from '../api/client';
 import { DATE_RANGE_PRESETS, presetToRange } from '../support/dateRangePresets';
+import { useT } from '../support/i18n';
 
 const CATEGORIES = {
   finance: {
@@ -209,34 +210,35 @@ export default function ReportsPage() {
     });
   }
 
+  const t = useT();
   return (
-    <div className="flex h-screen flex-col overflow-hidden bg-[#f4f6fb] print:h-auto print:overflow-visible">
+    <div className="flex h-screen flex-col overflow-hidden bg-gradient-to-br from-[#F5F3FF] via-[#F8FAFC] to-[#EEF2FF] print:h-auto print:overflow-visible">
       <div className="print:hidden">
         <AppHeader />
       </div>
       <main className="flex flex-1 flex-col gap-3 overflow-hidden p-4 print:overflow-visible">
         <div className="print:hidden flex flex-wrap items-center justify-between gap-2 shrink-0">
-          <div className="flex gap-1 border-b border-slate-200">
+          <div className="flex flex-wrap gap-1 border-b border-[#EDE9FE]">
             {Object.entries(CATEGORIES).map(([key, cat]) => (
               <button
                 key={key}
                 onClick={() => { handleCategoryChange(key); setPage(1); }}
-                className={`rounded-t-lg px-3 py-1.5 text-xs font-semibold transition-colors ${category === key ? 'border-b-2 border-indigo-600 text-indigo-700 bg-white' : 'text-slate-500 hover:text-slate-700'}`}
+                className={`rounded-t-lg px-3 py-1.5 text-xs font-semibold transition-colors ${category === key ? 'border-b-2 border-[#7C3AED] bg-white text-[#6D28D9]' : 'text-[#64748B] hover:text-[#1E1B4B]'}`}
               >
                 {cat.label}
               </button>
             ))}
           </div>
           {category === 'accounts' && (
-            <Link to="/ledger" className="text-xs font-semibold text-indigo-600 hover:underline">Open Consolidated Ledger &rarr;</Link>
+            <Link to="/ledger" className="text-xs font-semibold text-[#6D28D9] hover:underline">{t('ledger')} &rarr;</Link>
           )}
         </div>
 
         <form onSubmit={handleRun} className="print:hidden shrink-0 rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-card">
           <div className="flex flex-wrap items-end gap-2.5">
             <div className="min-w-[180px] flex-1">
-              <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500">Report</label>
-              <select value={type} onChange={(e) => setType(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs">
+              <label className="block text-[10px] font-semibold uppercase tracking-wider text-[#64748B]">{t('reportType')}</label>
+              <select value={type} onChange={(e) => setType(e.target.value)} className="mt-1 w-full rounded-lg border border-[#EDE9FE] px-2.5 py-1.5 text-xs">
                 {Object.entries(CATEGORIES[category].types).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
               </select>
             </div>
@@ -268,16 +270,16 @@ export default function ReportsPage() {
                 </div>
               </>
             )}
-            <button type="submit" disabled={loading} className="rounded-lg bg-indigo-600 px-4 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-indigo-700 disabled:opacity-50">
-              {loading ? 'Loading…' : 'View Report'}
+            <button type="submit" disabled={loading} className="rounded-lg bg-gradient-to-r from-[#6D28D9] to-[#7C3AED] px-4 py-1.5 text-xs font-semibold text-white shadow-sm hover:from-[#5B21B6] hover:to-[#6D28D9] disabled:opacity-50">
+              {loading ? t('loading') : t('generateReport')}
             </button>
-            <button type="button" onClick={handleExport} disabled={!report} title="Export Excel" className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40">
+            <button type="button" onClick={handleExport} disabled={!report} title={t('exportExcel')} className="inline-flex items-center gap-1 rounded-lg border border-[#EDE9FE] px-3 py-1.5 text-xs font-medium text-[#1E1B4B] hover:bg-gradient-to-br from-[#F5F3FF] via-[#F8FAFC] to-[#EEF2FF] disabled:opacity-40">
               <DownloadIcon className="h-3.5 w-3.5" />
-              Excel
+              {t('exportExcel')}
             </button>
-            <button type="button" onClick={() => window.print()} disabled={!report} title="Print / PDF" className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40">
+            <button type="button" onClick={() => window.print()} disabled={!report} title={t('print')} className="inline-flex items-center gap-1 rounded-lg border border-[#EDE9FE] px-3 py-1.5 text-xs font-medium text-[#1E1B4B] hover:bg-gradient-to-br from-[#F5F3FF] via-[#F8FAFC] to-[#EEF2FF] disabled:opacity-40">
               <PrinterIcon className="h-3.5 w-3.5" />
-              Print
+              {t('print')}
             </button>
           </div>
           {error && <p className="mt-2 text-xs text-rose-600">{error}</p>}
@@ -301,28 +303,28 @@ export default function ReportsPage() {
             )}
 
             {selectedTotals.length > 0 && (
-              <div className="print:hidden flex flex-wrap items-center justify-between gap-2 border-b border-indigo-200 bg-indigo-50 px-4 py-2 text-xs">
+              <div className="print:hidden flex flex-wrap items-center justify-between gap-2 border-b border-[#7C3AED]/20 bg-[#EDE9FE] px-4 py-2 text-xs">
                 <div className="flex flex-wrap items-center gap-3">
-                  <span className="font-bold text-indigo-800">{selectedRows.length} row(s) selected:</span>
+                  <span className="font-bold text-[#1E1B4B]">{selectedRows.length} row(s) selected:</span>
                   {selectedTotals.map((t) => (
-                    <span key={t.header} className="rounded-lg bg-white px-2.5 py-1 font-semibold text-slate-800 shadow-sm tabular-nums">
-                      {t.header}: <strong className="text-indigo-700">{money(t.total)}</strong>
+                    <span key={t.header} className="rounded-lg bg-white px-2.5 py-1 font-semibold text-[#1E1B4B] shadow-sm tabular-nums">
+                      {t.header}: <strong className="text-[#6D28D9]">{money(t.total)}</strong>
                     </span>
                   ))}
                 </div>
                 <button
                   type="button"
                   onClick={() => setSelectedRows([])}
-                  className="text-[11px] font-semibold text-indigo-700 hover:underline"
+                  className="text-[11px] font-semibold text-[#6D28D9] hover:underline"
                 >
-                  Clear Selection
+                  {t('clear')}
                 </button>
               </div>
             )}
 
             <div className="flex-1 overflow-auto print:overflow-visible">
               <table className="w-full text-left text-xs">
-                <thead className="sticky top-0 z-10 border-b border-slate-200 bg-slate-50/95 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                <thead className="sticky top-0 z-10 border-b border-[#EDE9FE] bg-[#F5F3FF] text-[11px] font-bold uppercase tracking-wider text-[#1E1B4B]">
                   <tr>
                     <th className="print:hidden w-8 px-3 py-2.5">
                       <input
@@ -332,7 +334,7 @@ export default function ReportsPage() {
                           paged.pageItems.length > 0 &&
                           paged.pageItems.every((_, idx) => selectedRows.includes((paged.currentPage - 1) * pageSize + idx))
                         }
-                        className="rounded border-slate-300 text-indigo-600"
+                        className="rounded border-[#EDE9FE] text-[#6D28D9]"
                       />
                     </th>
                     {report.headers.map((h) => <th key={h} className="px-4 py-2.5">{h}</th>)}
@@ -347,13 +349,13 @@ export default function ReportsPage() {
                     const globalIdx = (paged.currentPage - 1) * pageSize + i;
                     const isChecked = selectedRows.includes(globalIdx);
                     return (
-                      <tr key={globalIdx} className={`hover:bg-indigo-50/40 transition-colors ${isChecked ? 'bg-indigo-50/70' : ''}`}>
+                      <tr key={globalIdx} className={`transition-colors hover:bg-[#EDE9FE]/40 ${isChecked ? 'bg-[#EDE9FE]/70' : ''}`}>
                         <td className="print:hidden px-3 py-2">
                           <input
                             type="checkbox"
                             checked={isChecked}
                             onChange={() => toggleRow(globalIdx)}
-                            className="rounded border-slate-300 text-indigo-600"
+                            className="rounded border-[#EDE9FE] text-[#6D28D9]"
                           />
                         </td>
                         {row.map((cell, j) => (
@@ -366,7 +368,7 @@ export default function ReportsPage() {
                             type="button"
                             onClick={() => printSingleRow(row)}
                             title="Print Row Receipt"
-                            className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:bg-indigo-50 hover:text-indigo-700"
+                            className="rounded-lg border border-[#EDE9FE] p-1.5 text-[#64748B] hover:bg-[#EDE9FE] hover:text-[#6D28D9]"
                           >
                             <PrinterIcon className="h-3.5 w-3.5" />
                           </button>

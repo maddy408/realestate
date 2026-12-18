@@ -80,6 +80,7 @@ final class FinanceController
             $this->nullableString($input['gold_weight_grams'] ?? null),
             $this->nullableString($input['gold_purity'] ?? null),
             $this->nullableInt($input['tenure_days'] ?? null),
+            $this->nullableString($input['daily_interest_amount'] ?? null),
         );
 
         return ['status' => 201, 'body' => ['finance_document' => $document]];
@@ -102,6 +103,7 @@ final class FinanceController
             $this->nullableString($input['gold_purity'] ?? null),
             $this->nullableString($input['narration'] ?? null),
             $this->nullableString($input['remarks'] ?? null),
+            $this->nullableString($input['daily_interest_amount'] ?? null),
         );
 
         return ['status' => 200, 'body' => ['finance_document' => $document]];

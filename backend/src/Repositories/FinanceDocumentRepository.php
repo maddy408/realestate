@@ -28,13 +28,13 @@ final class FinanceDocumentRepository
     {
         $stmt = $this->pdo->prepare(
             'INSERT INTO finance_documents (id, customer_id, document_number, patta_number, survey_number, principal_amount, profit_amount,
-                profit_type, start_date, due_date, payment_method, bank_account_id, cheque_number, cheque_date, narration, remarks, status,
+                daily_interest_amount, profit_type, start_date, due_date, payment_method, bank_account_id, cheque_number, cheque_date, narration, remarks, status,
                 loan_type, gold_item_description, gold_weight_hundredths, gold_purity, created_at, updated_at)
              VALUES (:id, :customer_id, :document_number, :patta_number, :survey_number, :principal_amount, :profit_amount,
-                :profit_type, :start_date, :due_date, :payment_method, :bank_account_id, :cheque_number, :cheque_date, :narration, :remarks, :status,
+                :daily_interest_amount, :profit_type, :start_date, :due_date, :payment_method, :bank_account_id, :cheque_number, :cheque_date, :narration, :remarks, :status,
                 :loan_type, :gold_item_description, :gold_weight_hundredths, :gold_purity, :created_at, :updated_at)'
         );
-        $stmt->execute($document);
+        $stmt->execute($document + ['daily_interest_amount' => null]);
     }
 
     /**
@@ -49,15 +49,19 @@ final class FinanceDocumentRepository
         $stmt = $this->pdo->prepare(
             'UPDATE finance_documents SET principal_amount = COALESCE(:principal_amount, principal_amount),
                 profit_amount = COALESCE(:profit_amount, profit_amount),
+                daily_interest_amount = COALESCE(:daily_interest_amount, daily_interest_amount),
                 due_date = :due_date, patta_number = :patta_number, survey_number = :survey_number,
                 gold_item_description = :gold_item_description, gold_weight_hundredths = :gold_weight_hundredths, gold_purity = :gold_purity,
                 narration = :narration, remarks = :remarks, updated_at = :updated_at
              WHERE id = :id'
         );
-        $stmt->execute([
+        $stmt->execute($fields + [
             'principal_amount' => null,
             'profit_amount' => null,
-        ] + $fields + ['id' => $id, 'updated_at' => $updatedAt]);
+            'daily_interest_amount' => null,
+            'id' => $id,
+            'updated_at' => $updatedAt,
+        ]);
     }
 
     /**
@@ -105,6 +109,14 @@ final class FinanceDocumentRepository
             "UPDATE finance_documents SET status = 'closed', remarks = COALESCE(:remarks, remarks), updated_at = :updated_at WHERE id = :id"
         );
         $stmt->execute(['id' => $id, 'remarks' => $remarks, 'updated_at' => $updatedAt]);
+    }
+
+    public function hasCollections(string $financeDocumentId): bool
+    {
+        $stmt = $this->pdo->prepare('SELECT COUNT(*) FROM collections WHERE finance_document_id = :id AND deleted_at IS NULL');
+        $stmt->execute(['id' => $financeDocumentId]);
+
+        return (int) $stmt->fetchColumn() > 0;
     }
 
     public function softDelete(string $id, string $deletedAt): void

@@ -6,8 +6,10 @@ import { apiErrorMessage } from '../api/client';
 import LicenseActivationGate from './LicenseActivationGate';
 import { useAppStore } from '../store/useAppStore';
 import { useAuthStore } from '../store/useAuthStore';
+import { useT } from '../support/i18n';
 
 export default function ModeGate({ children }) {
+  const t = useT();
   const mode = useAppStore((s) => s.mode) || 'offline';
   const apiBaseUrl = useAppStore((s) => s.apiBaseUrl);
   const token = useAuthStore((s) => s.token);
@@ -31,24 +33,23 @@ export default function ModeGate({ children }) {
 
   if (status.loading) {
     return (
-      <div className="flex h-screen items-center justify-center bg-[#f4f6fb] text-sm text-slate-500">
-        Connecting to backend&hellip;
+      <div className="flex h-screen items-center justify-center bg-gradient-to-br from-[#F5F3FF] via-[#F8FAFC] to-[#EEF2FF] text-sm text-[#64748B]">
+        {t('connectingBackend')}
       </div>
     );
   }
 
   if (status.error) {
     return (
-      <div className="flex h-screen items-center justify-center bg-[#f4f6fb] px-4">
-        <div className="max-w-md rounded-2xl border border-rose-200 bg-white p-6 text-center shadow-card">
-          <p className="font-semibold text-rose-700">Could not reach the backend</p>
-          <p className="mt-2 text-xs text-slate-600">{status.error}</p>
+      <div className="flex h-screen items-center justify-center bg-gradient-to-br from-[#F5F3FF] via-[#F8FAFC] to-[#EEF2FF] px-4">
+        <div className="max-w-md rounded-xl border border-[#DC4545]/30 bg-white p-6 text-center shadow-card">
+          <p className="font-semibold text-[#E11D48]">{status.error}</p>
           <button
             type="button"
             onClick={() => window.location.reload()}
-            className="mt-4 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
+            className="mt-4 rounded-lg bg-gradient-to-r from-[#6D28D9] to-[#7C3AED] px-4 py-2 text-xs font-semibold text-white hover:from-[#5B21B6] hover:to-[#6D28D9]"
           >
-            Retry Connection
+            {t('retryConnection')}
           </button>
         </div>
       </div>

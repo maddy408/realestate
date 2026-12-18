@@ -51,8 +51,12 @@ final class IncomeService
         ?string $narration,
         string $performedBy,
     ): array {
-        if ($this->categories->findById($categoryId) === null) {
+        $category = $this->categories->findById($categoryId);
+        if ($category === null) {
             throw new BusinessException('Income category not found.', 404);
+        }
+        if (($category['status'] ?? 'active') !== 'active') {
+            throw new BusinessException('Selected income category is inactive.', 422);
         }
 
         $amountMinor = Money::toMinorUnits($amount);
@@ -61,8 +65,14 @@ final class IncomeService
         }
 
         $isBankPayment = in_array($paymentMethod, self::BANK_PAYMENT_METHODS, true);
-        if ($isBankPayment && ($bankAccountId === null || $this->banks->findById($bankAccountId) === null)) {
-            throw new BusinessException('A valid bank account is required for this payment method.', 422);
+        if ($isBankPayment) {
+            $bank = $bankAccountId !== null ? $this->banks->findById($bankAccountId) : null;
+            if ($bank === null) {
+                throw new BusinessException('A valid bank account is required for this payment method.', 422);
+            }
+            if (($bank['status'] ?? 'active') !== 'active') {
+                throw new BusinessException('Selected bank account is inactive.', 422);
+            }
         }
 
         $pdo = $this->connection->pdo();

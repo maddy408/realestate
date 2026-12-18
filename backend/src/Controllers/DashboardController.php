@@ -16,10 +16,14 @@ final class DashboardController
     ) {
     }
 
-    public function summary(?string $authorizationHeader): array
+    /** @param array<string,mixed> $query */
+    public function summary(?string $authorizationHeader, array $query = []): array
     {
         AuthMiddleware::authenticate($this->auth, $authorizationHeader);
 
-        return ['status' => 200, 'body' => $this->dashboard->summary()];
+        $from = isset($query['from']) && is_string($query['from']) && trim($query['from']) !== '' ? trim($query['from']) : null;
+        $to = isset($query['to']) && is_string($query['to']) && trim($query['to']) !== '' ? trim($query['to']) : null;
+
+        return ['status' => 200, 'body' => $this->dashboard->summary($from, $to)];
     }
 }

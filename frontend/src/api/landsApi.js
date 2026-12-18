@@ -19,6 +19,8 @@ export const landsApi = {
 
   listAllBuyers: () => apiClient.get('/buyers').then((r) => r.data.buyers),
   createBuyer: (payload) => apiClient.post('/buyers', payload).then((r) => r.data.buyer),
+  updateBuyer: (id, payload) => apiClient.post(`/buyers/${id}`, payload).then((r) => r.data.buyer),
+  deleteBuyer: (id) => apiClient.post(`/buyers/${id}/delete`).then((r) => r.data),
 };
 
 export const landSalesApi = {

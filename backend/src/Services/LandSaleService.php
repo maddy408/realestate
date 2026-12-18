@@ -58,6 +58,10 @@ final class LandSaleService
         if ($land['status'] === 'sold') {
             throw new BusinessException('This land has already been sold.', 409);
         }
+        $existingSales = $this->sales->listByLand($landId);
+        if (count($existingSales) > 0) {
+            throw new BusinessException('A buyer is already paired with this land. Open Land View to complete payment.', 409);
+        }
 
         $buyer = $this->buyers->findById($buyerId);
         if ($buyer === null || ($buyer['land_id'] !== null && $buyer['land_id'] !== $landId)) {
@@ -110,7 +114,7 @@ final class LandSaleService
                 'updated_at' => $now,
             ]);
 
-            $this->lands->setStatus($landId, 'sold', $now);
+            $this->lands->setStatus($landId, 'under_negotiation', $now);
 
             $pdo->commit();
         } catch (Throwable $e) {
@@ -160,19 +164,32 @@ final class LandSaleService
             throw new BusinessException('Land sale not found.', 404);
         }
 
+        if ($sale['status'] === 'completed' || (int) $sale['amount_collected'] > 0 || count($this->sales->listPayments($landSaleId)) > 0) {
+            throw new BusinessException('This purchase is already completed. Duplicate payment is not allowed.', 409);
+        }
+
         $amountMinor = Money::toMinorUnits($amount);
         if ($amountMinor <= 0) {
             throw new BusinessException('Amount must be greater than zero.', 422);
         }
 
-        $outstanding = (int) $sale['sale_amount'] - (int) $sale['amount_collected'];
-        if ($amountMinor > $outstanding) {
-            throw new BusinessException('Amount (' . Money::toDecimalString($amountMinor) . ') exceeds the outstanding balance (' . Money::toDecimalString($outstanding) . ').', 422);
+        $saleAmountMinor = (int) $sale['sale_amount'];
+        if ($amountMinor !== $saleAmountMinor) {
+            throw new BusinessException(
+                'Partial or advance payments are not allowed. Payment amount must equal the full agreed purchase amount (' . Money::toDecimalString($saleAmountMinor) . ').',
+                422
+            );
         }
 
         $isBankPayment = in_array($paymentMethod, self::BANK_PAYMENT_METHODS, true);
-        if ($isBankPayment && ($bankAccountId === null || $this->banks->findById($bankAccountId) === null)) {
-            throw new BusinessException('A valid bank account is required for this payment method.', 422);
+        if ($isBankPayment) {
+            $bank = $bankAccountId !== null ? $this->banks->findById($bankAccountId) : null;
+            if ($bank === null) {
+                throw new BusinessException('A valid bank account is required for this payment method.', 422);
+            }
+            if (($bank['status'] ?? 'active') !== 'active') {
+                throw new BusinessException('Selected bank account is inactive.', 422);
+            }
         }
 
         $pdo = $this->connection->pdo();
@@ -183,12 +200,16 @@ final class LandSaleService
 
             $this->sales->insertPayment([
                 'land_sale_id' => $landSaleId,
-                'payment_type' => $paymentType,
+                'payment_type' => 'full',
                 'amount' => $amountMinor,
                 'payment_date' => $paymentDate,
                 'payment_method' => $paymentMethod,
                 'narration' => $narration,
             ]);
+
+            $this->sales->markCompleted($landSaleId, $now);
+            $this->lands->setStatus($sale['land_id'], 'sold', $now);
+            $this->buyers->assignToLand($sale['buyer_id'], $sale['land_id'], $now);
 
             if ($isBankPayment) {
                 $bank = $this->banks->findById($bankAccountId);

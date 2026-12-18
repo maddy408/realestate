@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { licenseApi } from '../api/licenseApi';
 import { apiErrorMessage } from '../api/client';
+import { useT } from '../support/i18n';
 
 /**
  * The pre-login license gate (mirrors the Chit Fund Manager sibling app):
@@ -10,6 +11,7 @@ import { apiErrorMessage } from '../api/client';
  * no token yet at this point, by definition.
  */
 export default function LicenseActivationGate({ status, onActivated }) {
+  const t = useT();
   const [licenseKey, setLicenseKey] = useState('');
   const [deviceName, setDeviceName] = useState('');
   const [error, setError] = useState(null);
@@ -58,18 +60,18 @@ export default function LicenseActivationGate({ status, onActivated }) {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-slate-900 via-slate-900 to-indigo-950 px-4 py-10">
+    <div className="flex min-h-screen items-center justify-center bg-[#4C1D95] px-4 py-10">
       <div className="w-full max-w-lg">
         <div className="mb-6 text-center">
-          <span className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-500 to-violet-600 text-base font-bold text-white shadow-lg">
+          <span className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-gradient-to-r from-[#6D28D9] to-[#7C3AED] text-base font-bold text-white shadow-lg">
             RF
           </span>
-          <h1 className="text-2xl font-bold tracking-tight text-white">Activate Real Estate &amp; Finance Management</h1>
-          <p className="mt-1 text-sm text-slate-300">This application works fully offline, but needs a one-time activation.</p>
+          <h1 className="text-2xl font-bold tracking-tight text-white">{t('licenseActivation')}</h1>
+          <p className="mt-1 text-sm text-slate-300">{t('appTitle')}</p>
         </div>
 
-        <div className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-2xl">
-          <h2 className="text-sm font-semibold text-slate-900">Step 1 &mdash; Your Device ID</h2>
+        <div className="rounded-xl border border-[#EDE9FE] bg-white p-6 shadow-2xl">
+          <h2 className="text-sm font-semibold text-[#1E1B4B]">1. {t('deviceId')}</h2>
           <p className="mt-1 text-xs text-slate-500">
             Send this ID to your provider (phone, email, WhatsApp) to request activation for this computer.
           </p>
@@ -90,7 +92,7 @@ export default function LicenseActivationGate({ status, onActivated }) {
             </div>
           )}
 
-          <h2 className="mt-6 text-sm font-semibold text-slate-900">Step 2 &mdash; Import your license file</h2>
+          <h2 className="mt-6 text-sm font-semibold text-[#1E1B4B]">2. {t('importLicenseFile')}</h2>
           <p className="mt-1 text-xs text-slate-500">
             Your provider will send back a signed license file. Select it below.
           </p>
@@ -99,7 +101,7 @@ export default function LicenseActivationGate({ status, onActivated }) {
             accept=".qlf,.json"
             disabled={importing}
             onChange={handleImportFile}
-            className="mt-3 w-full text-sm text-slate-600 file:mr-3 file:rounded-md file:border-0 file:bg-indigo-50 file:px-3 file:py-2 file:text-sm file:font-semibold file:text-indigo-700 hover:file:bg-indigo-100"
+            className="mt-3 w-full text-sm text-slate-600 file:mr-3 file:rounded-md file:border-0 file:bg-[#EDE9FE] file:px-3 file:py-2 file:text-sm file:font-semibold file:text-[#6D28D9] hover:file:bg-[#EDE9FE]"
           />
           {importing && <p className="mt-2 text-sm text-slate-500">Importing&hellip;</p>}
           {importError && <p className="mt-2 text-sm text-red-600">{importError}</p>}
@@ -111,7 +113,7 @@ export default function LicenseActivationGate({ status, onActivated }) {
           </div>
 
           <form onSubmit={handleActivate}>
-            <h2 className="text-sm font-semibold text-slate-900">Activate with a license key</h2>
+            <h2 className="text-sm font-semibold text-[#1E1B4B]">{t('activateLicense')}</h2>
             <p className="mt-1 text-xs text-slate-500">If a license server is reachable on your network, you can activate with a key instead.</p>
             <div className="mt-3 space-y-3">
               <input
@@ -132,7 +134,7 @@ export default function LicenseActivationGate({ status, onActivated }) {
             <button
               type="submit"
               disabled={submitting}
-              className="mt-4 w-full rounded-md bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700 transition-colors disabled:opacity-50"
+              className="mt-4 w-full rounded-md bg-gradient-to-r from-[#6D28D9] to-[#7C3AED] px-4 py-2 text-sm font-semibold text-white shadow-sm hover:from-[#5B21B6] hover:to-[#6D28D9] transition-colors disabled:opacity-50"
             >
               {submitting ? 'Activating…' : 'Activate'}
             </button>

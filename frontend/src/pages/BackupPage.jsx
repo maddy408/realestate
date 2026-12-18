@@ -5,6 +5,7 @@ import Pagination, { usePagination } from '../components/Pagination';
 import { backupApi } from '../api/backupApi';
 import { apiErrorMessage } from '../api/client';
 import { BACKUP_RANGE_PRESETS, backupPresetToRange } from '../support/backupRangePresets';
+import { useT } from '../support/i18n';
 
 function fileSize(bytes) {
   const n = Number(bytes);
@@ -188,13 +189,14 @@ export default function BackupPage() {
     }
   }
 
+  const t = useT();
   const restorableHistory = history.filter((b) => isRestorable(b.backup_type));
 
   return (
-    <div className="min-h-screen bg-[#f4f6fb]">
+    <div className="min-h-screen bg-gradient-to-br from-[#F5F3FF] via-[#F8FAFC] to-[#EEF2FF]">
       <AppHeader />
       <main className="w-full px-4 py-6 sm:px-6">
-        <h1 className="text-lg font-semibold text-slate-900">Backup &amp; Restore</h1>
+        <h1 className="text-lg font-semibold text-[#1E1B4B]">{t('backupRestore')}</h1>
         <p className="mt-1 text-sm text-slate-500">
           A backup on this same computer is not sufficient protection — copy downloaded backups to a USB drive or other external storage regularly.
         </p>
@@ -238,8 +240,8 @@ export default function BackupPage() {
             </div>
           )}
 
-          <button type="submit" disabled={creating} className="mt-4 rounded-md bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700 transition-colors disabled:opacity-50">
-            {creating ? 'Creating…' : preset === 'all_time' ? 'Create Full Backup' : 'Create Date-Range Export'}
+          <button type="submit" disabled={creating} className="mt-4 rounded-lg bg-gradient-to-r from-[#6D28D9] to-[#7C3AED] px-4 py-2 text-sm font-semibold text-white shadow-sm transition-colors hover:from-[#5B21B6] hover:to-[#6D28D9] disabled:opacity-50">
+            {creating ? t('saving') : preset === 'all_time' ? t('createFullBackup') : t('createDateExport')}
           </button>
         </form>
 
@@ -261,7 +263,7 @@ export default function BackupPage() {
                 </div>
               ))}
             </div>
-            <button onClick={handleRunDueBackups} className="mt-4 rounded-md bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700 transition-colors">
+            <button onClick={handleRunDueBackups} className="mt-4 rounded-lg bg-gradient-to-r from-[#6D28D9] to-[#7C3AED] px-4 py-2 text-sm font-semibold text-white shadow-sm transition-colors hover:from-[#5B21B6] hover:to-[#6D28D9]">
               Run Due Backups Now
             </button>
           </div>
@@ -334,7 +336,7 @@ export default function BackupPage() {
                   <tr><td colSpan={7} className="px-4 py-6 text-center text-slate-400">No backups taken yet.</td></tr>
                 )}
                 {pagedHistory.pageItems.map((b) => (
-                  <tr key={b.id} className="border-b border-slate-100 last:border-0 hover:bg-indigo-50/40">
+                  <tr key={b.id} className="border-b border-[#EDE9FE] last:border-0 hover:bg-[#EDE9FE]/40">
                     <td className="px-4 py-2 text-slate-900">{b.backup_name}</td>
                     <td className="px-4 py-2 text-slate-600">{TYPE_LABELS[b.backup_type] || b.backup_type}</td>
                     <td className="px-4 py-2 text-slate-600">{b.date_from ? `${b.date_from} → ${b.date_to}` : '—'}</td>
@@ -348,7 +350,7 @@ export default function BackupPage() {
                           onClick={() => handleDownload(b)}
                           title="Download Backup"
                           aria-label="Download Backup"
-                          className="inline-flex rounded-lg border border-slate-200 p-1.5 text-indigo-600 hover:bg-indigo-50"
+                          className="inline-flex rounded-lg border border-[#EDE9FE] p-1.5 text-[#6D28D9] hover:bg-[#EDE9FE]"
                         >
                           <DownloadIcon className="h-3.5 w-3.5" />
                         </button>

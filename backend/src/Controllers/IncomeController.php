@@ -19,12 +19,14 @@ final class IncomeController
     ) {
     }
 
-    public function listCategories(?string $authorizationHeader): array
+    public function listCategories(array $query, ?string $authorizationHeader): array
     {
         $claims = AuthMiddleware::authenticate($this->auth, $authorizationHeader);
         PermissionMiddleware::require($this->auth, $claims, 'income_expense.view');
 
-        return ['status' => 200, 'body' => ['categories' => $this->categories->listAll()]];
+        $activeOnly = ($query['active_only'] ?? '') === '1' || ($query['status'] ?? '') === 'active';
+
+        return ['status' => 200, 'body' => ['categories' => $this->categories->listAll($activeOnly)]];
     }
 
     /** @param array<string,mixed> $input */
@@ -33,9 +35,46 @@ final class IncomeController
         $claims = AuthMiddleware::authenticate($this->auth, $authorizationHeader);
         PermissionMiddleware::require($this->auth, $claims, 'income_expense.manage');
 
-        $category = $this->categories->create((string) ($input['name'] ?? ''));
+        $category = $this->categories->create((string) ($input['name'] ?? ''), (string) ($input['status'] ?? 'active'));
 
         return ['status' => 201, 'body' => ['category' => $category]];
+    }
+
+    /** @param array<string,mixed> $input @param array<string,string> $params */
+    public function updateCategory(array $input, array $params, ?string $authorizationHeader): array
+    {
+        $claims = AuthMiddleware::authenticate($this->auth, $authorizationHeader);
+        PermissionMiddleware::require($this->auth, $claims, 'income_expense.manage');
+
+        $category = $this->categories->update(
+            $params['id'],
+            (string) ($input['name'] ?? ''),
+            (string) ($input['status'] ?? 'active'),
+        );
+
+        return ['status' => 200, 'body' => ['category' => $category]];
+    }
+
+    /** @param array<string,mixed> $input @param array<string,string> $params */
+    public function setCategoryStatus(array $input, array $params, ?string $authorizationHeader): array
+    {
+        $claims = AuthMiddleware::authenticate($this->auth, $authorizationHeader);
+        PermissionMiddleware::require($this->auth, $claims, 'income_expense.manage');
+
+        $category = $this->categories->setStatus($params['id'], (string) ($input['status'] ?? ''));
+
+        return ['status' => 200, 'body' => ['category' => $category]];
+    }
+
+    /** @param array<string,string> $params */
+    public function deleteCategory(array $params, ?string $authorizationHeader): array
+    {
+        $claims = AuthMiddleware::authenticate($this->auth, $authorizationHeader);
+        PermissionMiddleware::require($this->auth, $claims, 'income_expense.manage');
+
+        $this->categories->delete($params['id']);
+
+        return ['status' => 200, 'body' => ['deleted' => true]];
     }
 
     public function search(array $query, ?string $authorizationHeader): array

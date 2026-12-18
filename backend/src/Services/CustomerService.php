@@ -63,6 +63,9 @@ final class CustomerService
             throw new BusinessException('status must be "active" or "inactive".', 422);
         }
         $this->findByIdOrFail($id);
+        if ($status === 'inactive' && $this->customers->hasActiveLoans($id)) {
+            throw new BusinessException('Cannot deactivate this customer because an active finance loan is linked to this customer. Close or complete the active loan first.', 422);
+        }
         $this->customers->setStatus($id, $status, gmdate('Y-m-d\TH:i:s\Z'));
 
         return $this->customers->findById($id);
@@ -81,8 +84,8 @@ final class CustomerService
     public function delete(string $id): void
     {
         $this->findByIdOrFail($id);
-        if ($this->customers->hasLoans($id)) {
-            throw new BusinessException('Cannot delete customer with existing loan records.', 409);
+        if ($this->customers->hasLoans($id) || $this->customers->hasCollections($id)) {
+            throw new BusinessException('Cannot delete customer because linked finance loan or collection records exist.', 409);
         }
         $this->customers->softDelete($id, gmdate('Y-m-d\TH:i:s\Z'));
     }
